@@ -46,3 +46,12 @@ test("a pluck has a decaying periodic waveform", () => {
   expect(energy(1000)).toBeGreaterThan(energy(96000) * 10);
   expect(energy(1000)).toBeGreaterThan(0.001);
 });
+test("entire practice library can be played in any key", async () => {
+  const { examples } = await import("../catalog/examples");
+  for (const example of examples)
+    for (const row of normalize(example.content))
+      for (let shift = 0; shift < 12; shift++) {
+        for (const { name } of parse(row, shift).words.flat())
+          if (name) expect(shapes(name).length).toBeGreaterThan(0);
+      }
+});

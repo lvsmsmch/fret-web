@@ -114,6 +114,10 @@ export default function Home() {
     window.scrollTo(0, 0);
   }
   function reset(q = "") {
+    if (q !== query || genre) {
+      list({ songs: [] });
+      load(true);
+    }
     search(q);
     filter("");
     more("");

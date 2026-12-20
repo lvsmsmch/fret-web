@@ -1,0 +1,127 @@
+import { test, expect } from "@playwright/test";
+declare global {
+  interface Window {
+    meter: () => number;
+    starts: number[];
+    stops: number;
+  }
+}
+test("search, transpose, measure actual audio, change shape, scroll and reset", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    const original = AudioBufferSourceNode.prototype.start,
+      halt = AudioBufferSourceNode.prototype.stop;
+    let analyser: AnalyserNode;
+    window.starts = [];
+    window.stops = 0;
+    AudioBufferSourceNode.prototype.start = function (at = 0, ...rest) {
+      if (!analyser) {
+        analyser = this.context.createAnalyser();
+        analyser.fftSize = 4096;
+        analyser.connect(this.context.destination);
+        window.meter = () => {
+          const samples = new Float32Array(analyser.fftSize);
+          analyser.getFloatTimeDomainData(samples);
+          return Math.max(...samples.map(Math.abs));
+        };
+      }
+      this.disconnect();
+      this.connect(analyser);
+      window.starts.push(at);
+      original.call(this, at, ...rest);
+    };
+    AudioBufferSourceNode.prototype.stop = function () {
+      window.stops++;
+      halt.call(this);
+    };
+  });
+  await page.goto("/");
+  const search = page.getByRole("textbox");
+  await search.fill("June Hollow");
+  await expect(page.locator(".row.track, button.row")).toHaveCount(2);
+  await search.fill("Riverlight");
+  await page.locator("button.row").first().click();
+  await expect(page.locator(".paper h1")).toHaveText("Riverlight");
+  await page.getByLabel("Key +").click();
+  await expect(page.locator(".details h2")).toHaveText("G#");
+  await page.getByLabel("Reset key").click();
+  await page.locator(".beat button").first().click();
+  await expect
+    .poll(() => page.evaluate(() => window.meter?.()))
+    .toBeGreaterThan(0.001);
+  const times = await page.evaluate(() => window.starts);
+  expect(times).toHaveLength(6);
+  expect(times[1] - times[0]).toBeCloseTo(0.024, 3);
+  await page.getByText("Play chord").click();
+  await page.getByLabel("Stop sound").click();
+  await expect.poll(() => page.evaluate(() => window.meter())).toBe(0);
+  expect(await page.evaluate(() => window.stops)).toBeGreaterThanOrEqual(12);
+  const diagram = page.locator(".diagram"),
+    original = await diagram.getAttribute("aria-label");
+  await page.getByLabel("Next").click();
+  await expect(diagram).not.toHaveAttribute("aria-label", original!);
+  await page.getByLabel("Text size +").click();
+  await page.getByLabel("Speed").selectOption("3");
+  await page.getByText("Auto-scroll").click();
+  const paper = page.locator(".paper");
+  await expect
+    .poll(() => paper.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(10);
+  await page.getByText("Pause").click();
+  const top = await paper.evaluate((el) => el.scrollTop);
+  await page.waitForTimeout(140);
+  expect(await paper.evaluate((el) => el.scrollTop)).toBe(top);
+  await page.getByLabel("Switch theme").click();
+  await page.getByLabel("Language").selectOption("de");
+  await page.getByText("Liederbuch").click();
+  await page.getByLabel("Sprache").selectOption("ru");
+  await search.fill("Линия моря");
+  await page.locator("button.row").first().click();
+  await expect(paper).toContainText("Северный ветер");
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 400, 850]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(() => paper.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThan(2);
+    expect(
+      await page.locator(".beat:has(button)").evaluateAll((els) =>
+        els.every((el) => {
+          const button = el.querySelector("button")!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el.lastChild!);
+          const glyph = range.getBoundingClientRect();
+          return (
+            Math.abs(glyph.left - button.left) < 2 && glyph.top > button.top
+          );
+        }),
+      ),
+    ).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+test("guest API validates pages, handles missing songs and never sets a session", async ({
+  request,
+}) => {
+  const response = await request.get("/api/songs?size=2");
+  expect(response.headers()["set-cookie"]).toBeUndefined();
+  expect((await response.json()).nextCursor).toBe("2");
+  for (const [query, status] of [
+    ["id=missing", 404],
+    ["q=X&cursor=21", 400],
+    ["size=51", 400],
+    ["artist=June%20Hollow&cursor=0", 200],
+  ] as const)
+    expect((await request.get("/api/songs?" + query)).status()).toBe(status);
+  expect(await (await request.get("/api/account")).json()).toEqual({
+    enabled: false,
+  });
+  expect(
+    (
+      await request.post("/api/account", { data: { action: "login" } })
+    ).status(),
+  ).toBe(404);
+});

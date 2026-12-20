@@ -132,6 +132,37 @@ And [C]flew right back to me`,
 [B]Side two has be[E]gun`,
   ],
 ];
+const secondVerses = [
+  "",
+  `[Em]A van rolls past the [G]corner
+[D]Loaded up with [Am]bread
+[Em]We trade our last two [G]quarters
+[D]For a loaf and go to [Am]bed`,
+  `[C]I found it by the [G]garden gate
+[Am]A little bent and [F]blue
+[C]I opened up the [G]folded wing
+[Am]And there it was, your [F]news`,
+  `[Am]Steam curls [C]up above the [G]cup
+[F]Footsteps on the [Am]floor
+[C]We watch the shadow [G]of a bird
+[F]Slide beneath the [Am]door`,
+  `[Bm]Белый ме[G]лок на доске
+[D]Номер при[A]чала и час
+[Bm]Чай осты[G]вает в руке
+[D]Берег у[A]ходит от нас`,
+  `[D]Mitten im [A]Tunnel wird [Bm]still
+[G]Dein altes [D]Lied
+[D]Bis sich der [A]Himmel im [Bm]Glas
+[G]Wieder ver[A]zieht`,
+  `[A]We took a [E]stone each way
+[F#m]One black and [D]one bright green
+[A]And left them [E]on the sand
+[F#m]A little [D]space between`,
+  `[E]Someone is [A]calling from [B]Mexico
+[E]Asking to [A]hear it a[B]gain
+[C#m]Down in the [B]yard by the [A]lemon tree
+[E]We start to [B]dance in the [A]warm summer [B]rain`,
+];
 export const examples = originals.map(
   ([title, artist, tonality, category, art, sheet], i) => {
     const [verse, chorus, second] = sheet.split("\n|\n");
@@ -141,7 +172,7 @@ export const examples = originals.map(
       "{c: Chorus}",
       chorus,
       "{c: Verse 2}",
-      second || verse,
+      second || secondVerses[i],
       "{c: Chorus}",
       chorus,
     ].join("\n");

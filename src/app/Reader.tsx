@@ -96,22 +96,24 @@ export function Sheet({
           <p key={i}>
             {words.map((word, j) => (
               <span className="word" key={j}>
-                {word.map(({ name, text }, k) => (
-                  <span className="beat" key={k}>
-                    {name &&
-                      (choose ? (
-                        <button
-                          aria-pressed={name === selected}
-                          onClick={() => choose(name)}
-                        >
-                          {name}
-                        </button>
-                      ) : (
-                        <b>{name}</b>
-                      ))}
-                    {text || "\u00a0"}
-                  </span>
-                ))}
+                {word
+                  .filter((part) => part.name || part.text)
+                  .map(({ name, text }, k) => (
+                    <span className="beat" key={k}>
+                      {name &&
+                        (choose ? (
+                          <button
+                            aria-pressed={name === selected}
+                            onClick={() => choose(name)}
+                          >
+                            {name}
+                          </button>
+                        ) : (
+                          <b>{name}</b>
+                        ))}
+                      {text || "\u00a0"}
+                    </span>
+                  ))}
               </span>
             ))}
           </p>
