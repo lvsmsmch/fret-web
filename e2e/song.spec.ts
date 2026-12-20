@@ -63,6 +63,9 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
     original = await diagram.getAttribute("aria-label");
   await page.getByLabel("Next").click();
   await expect(diagram).not.toHaveAttribute("aria-label", original!);
+  const alternate = await diagram.getAttribute("aria-label");
+  await page.locator(".beat button").first().click();
+  await expect(diagram).toHaveAttribute("aria-label", alternate!);
   await page.getByLabel("Text size +").click();
   await page.getByLabel("Speed").selectOption("3");
   await page.getByText("Auto-scroll").click();
@@ -124,4 +127,49 @@ test("guest API validates pages, handles missing songs and never sets a session"
       await request.post("/api/account", { data: { action: "login" } })
     ).status(),
   ).toBe(404);
+});
+test("featured portraits, crop, alternate capo score, back navigation and unavailable songs", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const first = page.locator(".cover").first();
+  await expect(first).toContainText("Ed Sheeran");
+  const check = async () => {
+    const style = await first.evaluate((e) => {
+      const css = getComputedStyle(e);
+      return [css.backgroundImage, css.borderWidth, css.backgroundSize];
+    });
+    expect(style[0]).toContain("linear-gradient");
+    expect(style[0]).toContain("/artists/");
+    expect(style[1]).toBe("0px");
+    expect(style[2]).toBe("cover");
+  };
+  await check();
+  const list = await page.locator("button.row").allTextContents();
+  await page.getByLabel("Next").click();
+  await expect(first).toContainText("Taylor Swift");
+  await check();
+  expect(await page.locator("button.row").allTextContents()).toEqual(list);
+  await first.click();
+  await expect(page.locator(".paper h1")).toHaveText("Silent Night");
+  await expect(page.locator(".sheet button")).toHaveCount(32);
+  const chordSize = () =>
+    page
+      .locator(".sheet button")
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const size = await chordSize();
+  await page.getByLabel("Text size +").click();
+  expect(await chordSize()).toBeGreaterThan(size);
+  await page.getByLabel("Version").selectOption("1");
+  await expect(page.locator(".by")).toContainText("Capo 2");
+  await expect(page.locator(".sheet button").first()).toHaveText("F");
+  await page.goBack();
+  await expect(first).toContainText("Taylor Swift");
+  await page.goto("/?song=missing");
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "Song unavailable",
+  );
+  await page.getByText("Songbook", { exact: true }).click();
+  await expect(first).toBeVisible();
 });

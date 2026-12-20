@@ -1,4 +1,5 @@
 import "server-only";
+import { withCapo } from "./standards";
 import { z } from "zod";
 import { examples } from "./examples";
 import { page, song, version, type Catalog } from "./model";
@@ -14,7 +15,10 @@ const local: Catalog = {
         (!artist || s.artist === artist) &&
         (!category || s.category === category) &&
         [s.title, s.artist].some((t) =>
-          t.toLowerCase().includes(q.toLowerCase()),
+          t
+            .toLowerCase()
+            .replaceAll("’", "'")
+            .includes(q.toLowerCase().replaceAll("’", "'")),
         ),
     );
     if (sort === "new") songs.reverse();
@@ -30,7 +34,7 @@ const local: Catalog = {
   async detail(id) {
     const found = examples.find((s) => s.id === id);
     if (!found) throw new Unavailable(404);
-    return { song: found, versions: [] };
+    return { song: found, versions: [withCapo(found, 2)] };
   },
   async ideas() {
     return examples.slice(0, 3).map((s) => s.title);
@@ -38,7 +42,7 @@ const local: Catalog = {
 };
 const visible = song
   .extend({ visibility: z.literal(0) })
-  .transform((s) => song.parse({ ...s, art: undefined }));
+  .transform((s) => song.parse({ ...s, meter: undefined }));
 export function source(): Catalog {
   if (!process.env.FRET_SOURCE || process.env.FRET_SOURCE === "local")
     return local;

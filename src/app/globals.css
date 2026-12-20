@@ -200,7 +200,7 @@ h2 {
 }
 .features {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
   margin-bottom: 38px;
 }
@@ -219,20 +219,11 @@ h2 {
   aspect-ratio: 1.66;
   border-radius: 19px;
   color: #e3e7ed;
-  border: 1px solid #ffffff20;
-}
-.cover:first-child {
-  background-position: center 36%;
-}
-.cover:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, #07101922 24%, #080d12dd 99%);
+  border: none;
+  box-shadow: inset 0 0 0 1px #ffffff18;
 }
 .cover:hover {
-  border-color: var(--blue);
+  box-shadow: inset 0 0 0 2px var(--blue);
   color: white;
 }
 .cover strong {
@@ -316,7 +307,9 @@ h2 {
   height: 48px;
   border-radius: 10px;
   flex-shrink: 0;
-  background: center/cover;
+  background: var(--raised) center/cover;
+  font-style: normal;
+  color: var(--blue);
 }
 .track small {
   display: none;
@@ -750,5 +743,79 @@ dialog [role="alert"] {
   }
   .prefs label {
     padding: 0 3px;
+  }
+}
+
+.cover strong {
+  padding-right: 34px;
+  text-wrap: balance;
+  font-size: clamp(20px, 2vw, 25px);
+}
+.artist-photo {
+  float: left;
+  display: block;
+  margin: 0 16px 10px 0;
+  width: 66px;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  background-size: cover;
+  background-position: center 25%;
+}
+.study {
+  font-size: 15px;
+  clear: both;
+  padding-top: 12px;
+  color: var(--mute);
+}
+.paper h1 {
+  overflow-wrap: anywhere;
+}
+.sheet {
+  clear: both;
+}
+footer a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.chordlist {
+  flex-wrap: wrap;
+}
+.row > span {
+  overflow-wrap: anywhere;
+}
+[data-score="chart"] .sheet p {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  max-width: 560px;
+  margin-top: 8px;
+}
+[data-score="chart"] .word {
+  padding: 0;
+  display: block;
+}
+[data-score="chart"] .beat {
+  display: flex;
+}
+[data-score="chart"] .beat button {
+  margin: 0;
+  width: 100%;
+  font-size: clamp(15px, 1em, min(6.6vw, 31px));
+  padding-inline: 1px;
+  min-height: 2.4em;
+}
+[data-score="chart"] .beat:before {
+  display: none;
+}
+@media (max-width: 740px) {
+  .artist-photo {
+    width: 53px;
+    margin-right: 10px;
+  }
+  .cover strong {
+    font-size: 22px;
+  }
+  .paper h1 {
+    font-size: 23px;
   }
 }

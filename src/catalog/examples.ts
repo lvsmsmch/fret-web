@@ -1,10 +1,10 @@
+import { studies } from "./standards";
 const originals = [
   [
     "Riverlight",
     "June Hollow",
     "G",
     "folk",
-    "acoustic_session",
     `[G]Down by the [D]old rail crossing
 [Em]Somebody [C]left a light
 [G]I missed the [D/F#]turn for the [Em]station
@@ -25,7 +25,6 @@ const originals = [
     "The Satellites",
     "Em",
     "rock",
-    "electric_studio",
     `[Em]Blue sparks on the [G]wire
 [D]Red shoes on the [Am]stairs
 [Em]Your coat on the [G]fire escape
@@ -41,7 +40,6 @@ const originals = [
     "Milo West",
     "C",
     "pop",
-    "signin_songbook",
     `[C]I made a fleet of [G]paper planes
 [Am]From every letter [F]left
 [C]I threw them from the [G]balcony
@@ -57,7 +55,6 @@ And [C]flew right back to me`,
     "Ivy North",
     "Am",
     "indie",
-    "pro_craft",
     `[Am]Shutters [C]open one by [G]one
 [F]Coffee on the [Am]stove
 [C]A city bus goes [G]rolling by
@@ -73,7 +70,6 @@ And [C]flew right back to me`,
     "Линия моря",
     "Bm",
     "rock",
-    "instrument_collection",
     `[Bm]Снова на [G]пирсе темно
 [D]Пахнет до[A]ждём и смолой
 [Bm]Старый бук[G]сир за окном
@@ -89,7 +85,6 @@ And [C]flew right back to me`,
     "Theo Berg",
     "D",
     "folk",
-    "acoustic_session",
     `[D]Hinter den [A]Gärten am [Bm]Gleis
 [G]Steht noch dein [D]Rad
 [D]Auf dem Ge[A]päckträger [Bm]glänzt
@@ -105,7 +100,6 @@ And [C]flew right back to me`,
     "June Hollow",
     "A",
     "indie",
-    "signin_songbook",
     `[A]There is a [E]road I know
 [F#m]Drawn with a [D]piece of chalk
 [A]It winds a[E]round the bay
@@ -120,7 +114,6 @@ And [C]flew right back to me`,
     "The Satellites",
     "E",
     "pop",
-    "electric_studio",
     `[E]All of the [A]songs on the [B]radio
 [E]Sound like a [A]Saturday [B]night
 [C#m]Two little [B]knobs made of [A]ivory
@@ -163,8 +156,8 @@ const secondVerses = [
 [C#m]Down in the [B]yard by the [A]lemon tree
 [E]We start to [B]dance in the [A]warm summer [B]rain`,
 ];
-export const examples = originals.map(
-  ([title, artist, tonality, category, art, sheet], i) => {
+const practice = originals.map(
+  ([title, artist, tonality, category, sheet], i) => {
     const [verse, chorus, second] = sheet.split("\n|\n");
     const content = [
       "{c: Verse 1}",
@@ -182,9 +175,10 @@ export const examples = originals.map(
       artist,
       tonality,
       category,
-      art,
       content,
       capo: 0,
     };
   },
 );
+
+export const examples = [...studies, ...practice];

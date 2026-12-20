@@ -12,6 +12,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { parse, normalize, transpose, shapes, notes } from "@/music/chords";
+import { artistPhoto } from "@/catalog/art";
 import { play, stop } from "@/music/audio";
 import type { Song } from "@/catalog/model";
 import type { Labels } from "./copy";
@@ -63,7 +64,8 @@ function Diagram({ shape }: { shape: number[] }) {
           )}
         </g>
       ))}
-      {bar.length > 1 &&
+      {!shape.includes(0) &&
+        bar.length > 1 &&
         shape.slice(bar[0], bar.at(-1)! + 1).every((f) => f >= low) && (
           <path
             d={"M" + x(bar[0]) + " " + y(low) + " H" + x(bar.at(-1)!)}
@@ -78,11 +80,13 @@ function Diagram({ shape }: { shape: number[] }) {
 export function Sheet({
   content,
   steps = 0,
+  chart = false,
   choose,
   selected,
 }: {
   content: string;
   steps?: number;
+  chart?: boolean;
   choose?: (name: string) => void;
   selected?: string;
 }) {
@@ -111,7 +115,7 @@ export function Sheet({
                         ) : (
                           <b>{name}</b>
                         ))}
-                      {text || "\u00a0"}
+                      {text || (chart ? "" : "\u00a0")}
                     </span>
                   ))}
               </span>
@@ -170,8 +174,9 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
   function choose(n: string) {
     stop();
     select(all.indexOf(n));
-    setIndex(0);
-    const s = shapes(n)[0];
+    const choice = n === name ? index : 0;
+    setIndex(choice);
+    const s = shapes(n)[choice];
     if (s) sound(s);
   }
   function shift(n: number) {
@@ -251,19 +256,33 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
       </div>
       <div
         className="paper"
+        data-score={song.meter ? "chart" : "lyrics"}
         ref={scroll}
         tabIndex={0}
         style={{ fontSize: size }}
         onWheel={() => run(false)}
         onTouchStart={() => run(false)}
       >
+        {artistPhoto(song.artist) && (
+          <i
+            aria-hidden="true"
+            className="artist-photo"
+            style={{ backgroundImage: artistPhoto(song.artist)?.url }}
+          />
+        )}
         <h1>{song.title}</h1>
         <div className="by">
           {song.artist}
           {song.capo > 0 && " · " + t.capo + " " + song.capo}
         </div>
+        {song.meter && (
+          <p className="study">
+            {song.meter} · {t.study}
+          </p>
+        )}
         <Sheet
           content={song.content}
+          chart={Boolean(song.meter)}
           steps={steps}
           selected={name}
           choose={choose}
@@ -287,7 +306,11 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
               <Diagram shape={shape} />
               <div className="details">
                 <h2>{name}</h2>
-                <small>{notes(shape, name).join(" · ")}</small>
+                <small>
+                  {notes(shape, name)
+                    .map((n) => transpose(n, song.capo))
+                    .join(" · ")}
+                </small>
                 <div className="switch">
                   <button
                     aria-label={t.prev}

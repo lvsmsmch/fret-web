@@ -1,6 +1,6 @@
 # Fret Web
 
-Search eight original practice songs and play guitar chords directly from the lyrics. Try **Riverlight**, raise the key by one semitone and play the first chord. Use the arrow controls below the diagram to try another voicing.
+Play eight original songs with lyrics and seven accompaniment studies of traditional tunes. Select a chord to hear it or switch between open and capo arrangements. Try **Riverlight**, raise the key by one semitone and play the first chord. Use the arrow controls below the diagram to try another voicing.
 
 ![Fret desktop catalogue](docs/discover.png)
 
@@ -52,7 +52,7 @@ The reader attaches chords to lyric fragments, transposes slash bass notes and s
 
 ## Assets
 
-The photographs and brand mark come from Fret's app resources. The demo scores and guitar patterns are original to this implementation. Figtree is served locally via Fontsource (OFL 1.1). Lucide supplies icons. Brand imagery is not licensed for redistribution to third parties.
+The brand mark comes from the Fret app. [Artist photographs and listening references](docs/artists.md) have individual credits. The chord exercises and original songs were written for this demo. Figtree is served locally via Fontsource (OFL 1.1). Lucide supplies icons. Brand imagery is not licensed for redistribution to third parties.
 
 ## Mobile view
 

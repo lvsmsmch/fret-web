@@ -1,4 +1,5 @@
 "use client";
+import { artistPhoto } from "@/catalog/art";
 import Account from "./Account";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -12,14 +13,29 @@ import {
   ArrowUpDown,
   SlidersHorizontal,
   X,
-  Music2,
   ArrowUpRight,
 } from "lucide-react";
 import { copy, type Lang } from "./copy";
 import Reader, { chordNames } from "./Reader";
 import type { Detail, Page, Song } from "@/catalog/model";
-const art = (song: Song) =>
-  song.art ? { backgroundImage: "url(/fret_" + song.art + ".jpg)" } : {};
+const art = (song: Song, cover = false) => {
+  const photo = artistPhoto(song.artist);
+  if (!photo) return {};
+  return {
+    backgroundImage:
+      (cover
+        ? "linear-gradient(180deg,rgba(6,10,16,.12) 18%,rgba(6,10,16,.18) 41%,rgba(5,9,15,.94) 100%),"
+        : "") + photo.url,
+    backgroundPosition: "center " + photo.y + "%",
+  };
+};
+const monogram = (s: string) =>
+  s
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p.charAt(0))
+    .join("") || "♪";
+
 export default function Home() {
   const [lang, setLang] = useState<Lang>("en"),
     [light, theme] = useState(false),
@@ -39,6 +55,7 @@ export default function Home() {
   const t = copy[lang];
   useEffect(() => {
     function sync() {
+      more("");
       open(new URLSearchParams(location.search).get("song") || "");
       show(undefined);
       version(0);
@@ -124,8 +141,15 @@ export default function Home() {
     slide(0);
   }
   const songs = page.songs;
+  const portraits = songs.filter((s) => artistPhoto(s.artist));
   const featured =
-    !query && !genre && sort === "popular" && songs.length >= 3 && songs[0].art;
+    !query && !genre && sort === "popular" && portraits.length >= 3;
+  const cards = featured
+    ? [0, 1, 2].map((n) => portraits[(start + n) % portraits.length])
+    : [];
+  // Moving the carousel should not reshuffle the catalogue below it.
+  const highlights = featured ? portraits.slice(0, 3) : [];
+  const inFocus = new Set(highlights.map((s) => s.id));
   return (
     <div className={"app " + (light ? "light" : "")}>
       <header>
@@ -241,27 +265,26 @@ export default function Home() {
                     <button
                       aria-label={t.prev}
                       onClick={() =>
-                        slide((start + songs.length - 1) % songs.length)
+                        slide((start + portraits.length - 1) % portraits.length)
                       }
                     >
                       <ChevronLeft />
                     </button>
                     <button
                       aria-label={t.next}
-                      onClick={() => slide((start + 1) % songs.length)}
+                      onClick={() => slide((start + 1) % portraits.length)}
                     >
                       <ChevronRight />
                     </button>
                   </div>
                 </div>
                 <div className="features">
-                  {[0, 1, 2].map((n) => {
-                    const s = songs[(start + n) % songs.length];
+                  {cards.map((s) => {
                     return (
                       <button
                         key={s.id}
                         className="cover"
-                        style={art(s)}
+                        style={art(s, true)}
                         onClick={() => navigate(s.id)}
                       >
                         <span className="tag">{s.category}</span>
@@ -292,7 +315,15 @@ export default function Home() {
                         }}
                       >
                         <option value="">{t.genre}</option>
-                        {["indie", "pop", "rock", "folk"].map((g) => (
+                        {[
+                          "indie",
+                          "pop",
+                          "rock",
+                          "folk",
+                          "jazz",
+                          "country",
+                          "blues",
+                        ].map((g) => (
                           <option value={g} key={g}>
                             {g}
                           </option>
@@ -327,8 +358,8 @@ export default function Home() {
                   <span>{t.chords}</span>
                 </div>
                 {[
-                  ...songs.slice(featured ? 3 : 0),
-                  ...songs.slice(0, featured ? 3 : 0),
+                  ...songs.filter((s) => !inFocus.has(s.id)),
+                  ...highlights,
                 ].map((s) => (
                   <button
                     className="row"
@@ -336,7 +367,9 @@ export default function Home() {
                     onClick={() => navigate(s.id)}
                   >
                     <span className="track">
-                      <i style={art(s)}>{!s.art && <Music2 />}</i>
+                      <i aria-hidden="true" style={art(s)}>
+                        {!artistPhoto(s.artist) && monogram(s.artist)}
+                      </i>
                       <span>
                         {s.title}
                         <small>{s.artist}</small>
@@ -372,7 +405,17 @@ export default function Home() {
                 {t.more}
               </button>
             )}
-            {songs[0]?.art && <footer>{t.demo}</footer>}
+            {portraits.length > 0 && (
+              <footer>
+                <a
+                  href="/credits.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t.credits}
+                </a>
+              </footer>
+            )}
           </>
         )}
         {loading && <div role="status">{t.loading}</div>}

@@ -9,7 +9,7 @@ export const song = version.extend({
   title: z.string(),
   artist: z.string().default(""),
   category: z.string(),
-  art: z.string().optional(),
+  meter: z.string().optional(),
 });
 export const page = z.object({
   songs: z.array(song),

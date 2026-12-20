@@ -55,3 +55,23 @@ test("entire practice library can be played in any key", async () => {
           if (name) expect(shapes(name).length).toBeGreaterThan(0);
       }
 });
+test("capo study preserves pitch and retains all fingerings", async () => {
+  const { examples } = await import("../catalog/examples");
+  const { withCapo } = await import("../catalog/standards");
+  for (const song of examples) {
+    const alt = withCapo(song, 2);
+    const list = (text: string) =>
+      normalize(text).flatMap((row) =>
+        parse(row)
+          .words.flat()
+          .map((part) => part.name)
+          .filter(Boolean),
+      );
+    expect(list(alt.content).map((chord) => transpose(chord, 2))).toEqual(
+      list(song.content),
+    );
+    expect(
+      list(alt.content).every((chord) => shapes(chord).length > 0),
+    ).toEqual(true);
+  }
+});
