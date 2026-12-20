@@ -1,0 +1,59 @@
+# Fret Web
+
+Search eight original practice songs and play guitar chords directly from the lyrics. Try **Riverlight**, raise the key by one semitone and play the first chord. Use the arrow controls below the diagram to try another voicing.
+
+![Fret desktop catalogue](docs/discover.png)
+
+## Run locally
+
+Use Node.js 26 and npm. The default demo needs no credentials.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). Press `/` to focus the search box. Tab through the controls and press Enter to play. Focus the score to scroll with the keyboard.
+
+## Verify
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run e2e
+```
+
+Playwright starts the production build on loopback port 3031 in desktop and phone-sized Chromium. Audio assertions inspect the Web Audio signal, strum timing and silence after stopping. They cannot check speakers or perceived tone. Server contract tests use fixtures. For a production preview after building, run `npm start`. The Dockerfile builds the same app with `docker build -t fret-web .` and `docker run --rm -p 127.0.0.1:3000:3000 fret-web`.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  Browser -->|GET /api/songs| Next[Next.js server]
+  Next -->|default| Examples[Original scores]
+  Next -->|HTTP mode| Public[Public Fret API]
+  Browser -->|opt-in account actions| Account[Next.js account route]
+  Account -->|Bearer token| Mobile[Fret account API]
+  Browser --> Score[ChordPro subset] --> Synth[Web Audio]
+```
+
+The reader attaches chords to lyric fragments, transposes slash bass notes and synthesizes each string with a Karplus–Strong delay line. Shapes use standard tuning, absolute frets and a small set of hand-authored patterns. Common major, minor and seventh voicings are supported. Other qualities may have no diagram. Section labels and lyrics retain the source language. Interface languages are English, German and Russian.
+
+## Optional integrations
+
+- Keep `FRET_SOURCE=local` for the public demo. There are no account cookies, remote catalogue reads or user writes in this mode. Pages carry a noindex directive and no song URLs are submitted in a sitemap.
+- HTTP mode requires separately deployed public routes and permission to display the material. The server validates public visibility and maps song, search, idea, artist and version responses. It never substitutes examples on failure. The upstream 120 requests per minute are shared by the server address. The adapter sends neither user-supplied IP headers nor a BFF secret. Leave the reserved key empty until the ingress can independently authenticate the client address.
+- Live accounts require `FRET_SOURCE=http`, `FRET_ACCOUNTS=enabled` and an exact HTTPS `FRET_ORIGIN` without trailing slash. The account menu supports email/password sign-in, email code registration, saved songs and score submission. New songs default to private. Versions follow the parent song. A successful upstream login sets a Secure, HttpOnly, SameSite=Strict host-only session cookie. Writes require the configured Origin, JSON and a custom request header.
+- Leave `FRET_GOOGLE_CLIENT_ID` unset until the Google web origin and the server's accepted audience match. The Google script loads only on request. The web server validates the ID token and sends it in the request body to the existing auth service. Review that service's Google token validation and logging before activation. Never put secrets in client variables.
+- No analytics or advertising SDKs. Review host logs, account notices, the catalogue rights and third-party consent requirements before deploying any live integration.
+
+## Assets
+
+The photographs and brand mark come from Fret's app resources. The demo scores and guitar patterns are original to this implementation. Figtree is served locally via Fontsource (OFL 1.1). Lucide supplies icons. Brand imagery is not licensed for redistribution to third parties.
+
+## Mobile view
+
+<img src="docs/mobile.png" width="320" alt="Fret guitar score and fingering diagram on a narrow screen">
