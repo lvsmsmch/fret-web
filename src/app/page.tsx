@@ -1,4 +1,5 @@
 "use client";
+import Account from "./Account";
 import { useEffect, useState, useRef } from "react";
 import {
   Search,
@@ -157,6 +158,14 @@ export default function Home() {
             </label>
           )}
           <div className="prefs">
+            <Account
+              lang={lang}
+              song={detail?.song}
+              refresh={() => {
+                more("");
+                retry((a) => a + 1);
+              }}
+            />
             <label>
               <Globe2 />
               <select

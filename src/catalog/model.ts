@@ -2,7 +2,7 @@ import { z } from "zod";
 export const version = z.object({
   id: z.string(),
   tonality: z.string().nullish(),
-  capo: z.number().int().min(0).max(12).default(0),
+  capo: z.number().int().min(0).max(24).default(0),
   content: z.string().default(""),
 });
 export const song = version.extend({
