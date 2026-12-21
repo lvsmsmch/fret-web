@@ -96,3 +96,45 @@ test("whitespace survives inline and two-row chord marks", () => {
     ).toBe("salt and light");
   }
 });
+test("mobile voicings have playable fret ranges, matching bass notes and no missing chord tokens", async () => {
+  const { default: forms } = await import("./voicings.json");
+  for (const [name, positions] of Object.entries(forms)) {
+    const expected = name.split("/")[1] || name.match(/^[A-G]#?/)![0];
+    expect(
+      parse("[" + name + "]")
+        .words.flat()
+        .at(-1)?.name,
+    ).toBe(name);
+    expect(shapes(name), name).toEqual(positions);
+    for (const form of positions) {
+      expect(form).toHaveLength(6);
+      const pressed = form.filter((f) => f > 0);
+      expect(Math.max(...pressed) - Math.min(...pressed)).toBeLessThan(4);
+      expect(names[Math.min(...midi(form)) % 12]).toBe(expected);
+    }
+  }
+});
+test("extended and slash chords retain their intervals under transposition", () => {
+  for (const [name, intervals] of [
+    ["Cadd9", [0, 2, 4, 7]],
+    ["Dsus4", [0, 5, 7]],
+    ["Bbm7b5", [0, 3, 6, 10]],
+    ["G5", [0, 7]],
+    ["Am/G", [0, 3, 7, 10]],
+  ] as const) {
+    for (let steps = 0; steps < 12; steps++) {
+      const n = transpose(name, steps);
+      const forms = shapes(n);
+      expect(forms.length, n).toBeGreaterThan(0);
+      const root = names.indexOf(
+        transpose(name.match(/^[A-G]b?/)![0], steps + 12).replace("Bb", "A#"),
+      );
+      for (const form of forms) {
+        const tones = new Set(midi(form).map((p) => (p - root + 12) % 12));
+        expect([...tones].every((t) => intervals.some((x) => x === t))).toBe(
+          true,
+        );
+      }
+    }
+  }
+});

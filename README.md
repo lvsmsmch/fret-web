@@ -40,7 +40,7 @@ flowchart LR
   Browser --> Score[ChordPro subset] --> Synth[Web Audio]
 ```
 
-The reader attaches chords to lyric fragments, transposes slash bass notes and synthesizes each string with a Karplus–Strong delay line. Shapes use standard tuning, absolute frets and a small set of hand-authored patterns. Common major, minor and seventh voicings are supported. Other qualities may have no diagram. Section labels and lyrics retain the source language. Interface languages are English, German and Russian.
+The reader attaches chords to lyric fragments, transposes slash bass notes and synthesizes each string with a Karplus–Strong delay line. Shapes use standard tuning, absolute frets and movable patterns plus a subset of [chords-db](https://github.com/tombatossals/chords-db) from Fret for Android ([MIT license](public/chords-db-LICENSE.txt)). These additional voicings were checked for bass note, interval content, fret span and agreement with the source MIDI pitches. Some uncommon chords may have no diagram. Section labels and lyrics retain the source language. Interface languages are English, German and Russian.
 
 ## Optional integrations
 

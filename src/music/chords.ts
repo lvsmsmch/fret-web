@@ -1,10 +1,11 @@
+import voicings from "./voicings.json";
 export const names = "C C# D D# E F F# G G# A A# B".split(" ");
 const mod = (n: number) => ((n % 12) + 12) % 12;
 function pitch(s: string) {
   return mod(names.indexOf(s[0]) + (s[1] === "#" ? 1 : s[1] === "b" ? -1 : 0));
 }
 const chord =
-  /^([A-G][b#]?)((?:m|min|maj|M|dim|aug|\+|°)?(?:2|4|5|6|7|9|11|13)?(?:sus[24]?|add(?:2|4|6|9|11|13)|maj7|maj9|no3|no5)*(?:[#b](?:5|9|11|13))*)(?:\/([A-G][b#]?))?$/;
+  /^([A-G][b#]?)((?:mmaj|min|maj|m|M|dim|aug|\+|°)?(?:2|4|5|69|6|7|9|11|13)?(?:sus[24]?|add(?:2|4|6|9|11|13)|maj7|maj9|no3|no5)*(?:[#b](?:5|9|11|13))*)(?:\/([A-G][b#]?))?$/;
 export function transpose(s: string, n: number) {
   const m = s.match(chord);
   if (!m || n % 12 === 0) return s;
@@ -121,19 +122,38 @@ const open: Record<string, number[]> = {
   "G/B": [-1, 2, 0, 0, 0, 3],
   "D/F#": [2, 0, 0, 2, 3, 2],
 };
+// Verified absolute fret positions from the mobile app's chords-db data.
+// See public/chords-db-LICENSE.txt. Resolve enharmonic names only for lookup.
+const library: Record<string, number[][]> = voicings;
+function quality(value: string) {
+  return value
+    .replace(/^min/, "m")
+    .replace(/^M/, "maj")
+    .replace(/^maj$/, "")
+    .replace(/^°/, "dim")
+    .replace(/^\+/, "aug");
+}
 export function shapes(name: string) {
-  if (open[name] && /\//.test(name)) return [open[name]];
-  const m = name.match(chord);
-  if (!m || !["", "m", "7", "m7", "maj7"].includes(m[2])) return [];
-  const root = pitch(m[1]),
-    minor = m[2] === "m" || m[2] === "m7";
-  const seventh = m[2] === "maj7" ? 1 : m[2].includes("7") ? 0 : 2;
+  const match = name.match(chord);
+  if (!match) return [];
+  const root = pitch(match[1]);
+  const suffix = quality(match[2]);
+  const bass = match[3] ? pitch(match[3]) : undefined;
+  const key =
+    names[root] +
+    suffix +
+    (bass === undefined || bass === root ? "" : "/" + names[bass]);
+  const known = library[key];
+  if (known) return known;
+  if (!["", "m", "7", "m7", "maj7"].includes(suffix)) return [];
+  const minor = suffix === "m" || suffix === "m7";
+  const seventh = suffix === "maj7" ? 1 : suffix.includes("7") ? 0 : 2;
   const e = mod(root - 4),
     a = mod(root - 9);
   const forms: number[][] = [];
-  if (m[3]) {
-    if (minor || seventh !== 2 || mod(pitch(m[3]) - root) !== 4)
-      return open[name] ? [open[name]] : [];
+  if (bass !== undefined && bass !== root) {
+    if (minor || seventh !== 2 || mod(bass - root) !== 4)
+      return open[key] ? [open[key]] : [];
     const f = mod(root - 7);
     forms.push([-1, f + 2, f, f, f, f + 3]);
   } else {
@@ -143,7 +163,7 @@ export function shapes(name: string) {
     );
     forms.sort((x, y) => Math.max(...x) - Math.max(...y));
   }
-  if (open[name]) forms.unshift(open[name]);
+  if (open[key]) forms.unshift(open[key]);
   return forms.filter(
     (v, i) => forms.findIndex((w) => w.join() === v.join()) === i,
   );
