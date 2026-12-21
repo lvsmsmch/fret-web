@@ -41,24 +41,29 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await page.goto("/");
   const search = page.getByRole("textbox");
   await search.fill("June Hollow");
-  await expect(page.locator(".row.track, button.row")).toHaveCount(2);
+  await expect(page.locator(".track-row")).toHaveCount(2);
   await search.fill("Riverlight");
-  await page.locator("button.row").first().click();
-  await expect(page.locator(".paper h1")).toHaveText("Riverlight");
+  await page.locator("button.track").first().click();
+  await expect(page.locator(".song-heading h1")).toHaveText("Riverlight");
+  await expect(page.getByLabel("Reset key")).toHaveCount(0);
   await page.getByLabel("Key +").click();
+  await page.locator(".beat button").first().click();
   await expect(page.locator(".details h2")).toHaveText("G#");
   await page.getByLabel("Reset key").click();
   await page.locator(".beat button").first().click();
+  expect(await page.evaluate(() => window.starts.length)).toBe(0);
+  await page.getByLabel("Play chord").click();
   await expect
     .poll(() => page.evaluate(() => window.meter?.()))
     .toBeGreaterThan(0.001);
   const times = await page.evaluate(() => window.starts);
   expect(times).toHaveLength(6);
   expect(times[1] - times[0]).toBeCloseTo(0.024, 3);
-  await page.getByText("Play chord").click();
-  await page.getByLabel("Stop sound").click();
+  await page.getByLabel("Close", { exact: true }).click();
+  await expect(page.locator(".chord-popup")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.meter())).toBe(0);
-  expect(await page.evaluate(() => window.stops)).toBeGreaterThanOrEqual(12);
+  expect(await page.evaluate(() => window.stops)).toBeGreaterThanOrEqual(6);
+  await page.locator(".beat button").first().click();
   const diagram = page.locator(".diagram"),
     original = await diagram.getAttribute("aria-label");
   await page.getByLabel("Next").click();
@@ -79,11 +84,12 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   expect(await paper.evaluate((el) => el.scrollTop)).toBe(top);
   await page.getByLabel("Switch theme").click();
   await page.getByLabel("Language").selectOption("de");
-  await page.getByText("Liederbuch").click();
+  await page.getByLabel("Zurück", { exact: true }).first().click();
   await page.getByLabel("Sprache").selectOption("ru");
   await search.fill("Линия моря");
-  await page.locator("button.row").first().click();
-  await expect(paper).toContainText("Северный ветер");
+  await page.locator("button.track").first().click();
+  await expect(page.locator(".song-heading")).toContainText("Северный ветер");
+  await expect(paper).toContainText("пирсе");
   await page.evaluate(() => document.fonts.ready);
   for (const width of [320, 400, 850]) {
     await page.setViewportSize({ width, height: 800 });
@@ -145,13 +151,13 @@ test("featured portraits, crop, alternate capo score, back navigation and unavai
     expect(style[2]).toBe("cover");
   };
   await check();
-  const list = await page.locator("button.row").allTextContents();
+  const list = await page.locator("button.track").allTextContents();
   await page.getByLabel("Next").click();
   await expect(first).toContainText("Taylor Swift");
   await check();
-  expect(await page.locator("button.row").allTextContents()).toEqual(list);
+  expect(await page.locator("button.track").allTextContents()).toEqual(list);
   await first.click();
-  await expect(page.locator(".paper h1")).toHaveText("Silent Night");
+  await expect(page.locator(".song-heading h1")).toHaveText("Silent Night");
   await expect(page.locator(".sheet button")).toHaveCount(32);
   const chordSize = () =>
     page
@@ -170,6 +176,22 @@ test("featured portraits, crop, alternate capo score, back navigation and unavai
   await expect(page.locator("main").getByRole("alert")).toContainText(
     "Song unavailable",
   );
-  await page.getByText("Songbook", { exact: true }).click();
+  await page.getByLabel("Back", { exact: true }).click();
   await expect(first).toBeVisible();
+});
+test("open the artist from the chart, select a song and retrace both steps", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator(".cover").first().click();
+  const link = page.locator(".song-heading .artist-link");
+  const artist = await link.innerText();
+  await link.click();
+  await expect(page.locator(".song-heading h1")).toHaveText(artist);
+  await page.locator("button.track").first().click();
+  await expect(link).toHaveText(artist);
+  await page.getByLabel("Back", { exact: true }).click();
+  await expect(page.locator(".song-heading h1")).toHaveText(artist);
+  await page.goBack();
+  await expect(link).toHaveText(artist);
 });

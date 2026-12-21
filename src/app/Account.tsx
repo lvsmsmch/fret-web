@@ -245,7 +245,9 @@ export default function Account({
   return (
     <>
       <button
-        aria-label={l[0]}
+        className="account-entry"
+        title={config.signed ? l[0] : l[1]}
+        aria-label={config.signed ? l[0] : l[1]}
         onClick={() => {
           dialog.current?.showModal();
           change("login");
@@ -253,7 +255,7 @@ export default function Account({
         }}
       >
         <UserRound />
-        {config.signed && <span aria-hidden="true">✓</span>}
+        <span>{config.signed ? l[0] : l[1]}</span>
       </button>
       <dialog
         ref={dialog}
@@ -266,6 +268,25 @@ export default function Account({
         }}
       >
         <div className="between">
+          {["start", "verify", "signup"].includes(mode) && (
+            <button
+              className="go-back"
+              disabled={busy}
+              onClick={() => {
+                verify("");
+                change(
+                  mode === "signup"
+                    ? "verify"
+                    : mode === "verify"
+                      ? "start"
+                      : "login",
+                );
+              }}
+              aria-label={t.back}
+            >
+              ←
+            </button>
+          )}
           <h2>{l[title]}</h2>
           <button aria-label={t.close} onClick={() => dialog.current?.close()}>
             <X />
@@ -526,12 +547,11 @@ export default function Account({
                   ]
                 }
               </button>
-              <button
-                type="button"
-                onClick={() => change(mode === "login" ? "start" : "login")}
-              >
-                {l[mode === "login" ? 2 : 1]}
-              </button>
+              {mode === "login" && (
+                <button type="button" onClick={() => change("start")}>
+                  {l[2]}
+                </button>
+              )}
               <a
                 href="https://fret.q7apps.online/privacy/"
                 target="_blank"

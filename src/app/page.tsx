@@ -46,6 +46,7 @@ export default function Home() {
     [start, slide] = useState(0),
     [cursor, more] = useState(""),
     [page, list] = useState<Page>({ songs: [] }),
+    [artist, setArtist] = useState(""),
     [id, open] = useState(""),
     [detail, show] = useState<Detail>(),
     [error, fail] = useState(0),
@@ -53,11 +54,17 @@ export default function Home() {
     [attempt, retry] = useState(0),
     [variant, version] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const drag = useRef<number | null>(null);
+  const suppress = useRef(false);
   const t = copy[lang];
   useEffect(() => {
     function sync() {
       more("");
-      open(new URLSearchParams(location.search).get("song") || "");
+      const params = new URLSearchParams(location.search);
+      open(params.get("song") || "");
+      setArtist(params.get("artist") || "");
+      list((old) => ({ songs: [], live: old.live }));
+      fail(0);
       show(undefined);
       version(0);
     }
@@ -91,7 +98,11 @@ export default function Home() {
         fail(0);
         try {
           const params = new URLSearchParams(
-            id ? { id } : { q: query.trim(), category: genre, sort, cursor },
+            id
+              ? { id }
+              : artist
+                ? { artist, cursor }
+                : { q: query.trim(), category: genre, sort, cursor },
           );
           const res = await fetch("/api/songs?" + params, {
             signal: abort.signal,
@@ -116,16 +127,27 @@ export default function Home() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query, id, genre, sort, attempt, cursor]);
-  function navigate(song = "") {
+  }, [query, id, artist, genre, sort, attempt, cursor]);
+  function back() {
+    if (history.state?.fret) history.back();
+    else navigate();
+  }
+  function navigate(song = "", performer = "") {
+    if (!song && !performer && !id && !artist) return;
     history.pushState(
-      null,
+      { fret: true },
       "",
-      song ? "/?song=" + encodeURIComponent(song) : "/",
+      song
+        ? "/?song=" + encodeURIComponent(song)
+        : performer
+          ? "/?artist=" + encodeURIComponent(performer)
+          : "/",
     );
     show(undefined);
     version(0);
     open(song);
+    setArtist(performer);
+    list((old) => ({ songs: [], live: old.live }));
     fail(0);
     load(true);
     more("");
@@ -133,7 +155,7 @@ export default function Home() {
   }
   function reset(q = "") {
     if (q !== query || genre) {
-      list({ songs: [] });
+      list((old) => ({ songs: [], live: old.live }));
       load(true);
     }
     search(q);
@@ -145,7 +167,7 @@ export default function Home() {
   const live = page.live === true;
   const portraits = songs.filter((s) => artistPhoto(s.artist, s.portrait));
   const featured =
-    !query && !genre && sort === "popular" && portraits.length >= 3;
+    !artist && !query && !genre && sort === "popular" && portraits.length >= 3;
   const cards = featured
     ? [0, 1, 2].map((n) => portraits[(start + n) % portraits.length])
     : [];
@@ -161,13 +183,13 @@ export default function Home() {
             onClick={() => {
               reset();
               order("popular");
-              if (id) navigate();
+              if (id || artist) navigate();
             }}
           >
             <i />
             Fret
           </button>
-          {!id && (
+          {!id && !artist && (
             <label className="search">
               <Search />
               <input
@@ -178,12 +200,10 @@ export default function Home() {
                 value={query}
                 onChange={(e) => reset(e.target.value)}
               />
-              {query ? (
+              {query && (
                 <button aria-label={t.clear} onClick={() => reset()}>
                   <X />
                 </button>
-              ) : (
-                <kbd>/</kbd>
               )}
             </label>
           )}
@@ -221,12 +241,33 @@ export default function Home() {
         </nav>
       </header>
       <main>
-        {id && (
+        {(id || artist) && (
           <div className="between crumb">
-            <button onClick={() => navigate()}>
-              <ArrowLeft />
-              {t.book}
-            </button>
+            <div className="song-heading">
+              <button aria-label={t.back} title={t.back} onClick={back}>
+                <ArrowLeft />
+              </button>
+              {artist ? (
+                <>
+                  <i style={art(page.songs[0] || ({ artist } as Song))} />
+                  <h1>{artist}</h1>
+                </>
+              ) : (
+                detail && (
+                  <div>
+                    <h1>{detail.song.title}</h1>
+                    {detail.song.artist && (
+                      <button
+                        className="artist-link"
+                        onClick={() => navigate("", detail.song.artist)}
+                      >
+                        {detail.song.artist}
+                      </button>
+                    )}
+                  </div>
+                )
+              )}
+            </div>
             {!!detail?.versions.length && (
               <select
                 aria-label={t.version}
@@ -255,56 +296,89 @@ export default function Home() {
               key={id + ":" + variant}
               song={{ ...detail.song, ...detail.versions[variant - 1] }}
               t={t}
+              compact
             />
           )
         ) : (
           <>
             {featured && (
-              <section>
-                <div className="between">
-                  <h1>{t.featured}</h1>
-                  <div className="arrows">
-                    <button
-                      aria-label={t.prev}
-                      onClick={() =>
-                        slide((start + portraits.length - 1) % portraits.length)
+              <section className="featured">
+                <h1>{t.featured}</h1>
+                <div className="stage">
+                  <button
+                    className="slide prev"
+                    aria-label={t.prev}
+                    onClick={() =>
+                      slide((start + portraits.length - 1) % portraits.length)
+                    }
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <div
+                    className="features"
+                    key={start}
+                    onTouchStart={(e) => {
+                      drag.current = e.touches[0].clientX;
+                      suppress.current = false;
+                    }}
+                    onTouchEnd={(e) => {
+                      if (drag.current === null) return;
+                      const dx = e.changedTouches[0].clientX - drag.current;
+                      drag.current = null;
+                      if (Math.abs(dx) > 45) {
+                        suppress.current = true;
+                        slide(
+                          (start + (dx < 0 ? 1 : -1) + portraits.length) %
+                            portraits.length,
+                        );
+                        setTimeout(() => {
+                          suppress.current = false;
+                        }, 260);
                       }
-                    >
-                      <ChevronLeft />
-                    </button>
-                    <button
-                      aria-label={t.next}
-                      onClick={() => slide((start + 1) % portraits.length)}
-                    >
-                      <ChevronRight />
-                    </button>
+                    }}
+                  >
+                    {cards.map((s) => {
+                      return (
+                        <button
+                          key={s.id}
+                          className="cover"
+                          style={art(s, true)}
+                          onClick={() => {
+                            if (!suppress.current) navigate(s.id);
+                          }}
+                        >
+                          <strong>{s.title}</strong>
+                          <span>{s.artist}</span>
+                          <i>
+                            <ArrowUpRight />
+                          </i>
+                        </button>
+                      );
+                    })}
                   </div>
+                  <button
+                    className="slide next"
+                    aria-label={t.next}
+                    onClick={() => slide((start + 1) % portraits.length)}
+                  >
+                    <ChevronRight />
+                  </button>
                 </div>
-                <div className="features">
-                  {cards.map((s) => {
-                    return (
-                      <button
-                        key={s.id}
-                        className="cover"
-                        style={art(s, true)}
-                        onClick={() => navigate(s.id)}
-                      >
-                        <span className="tag">{s.category}</span>
-                        <strong>{s.title}</strong>
-                        <span>{s.artist}</span>
-                        <i>
-                          <ArrowUpRight />
-                        </i>
-                      </button>
-                    );
-                  })}
+                <div className="position">
+                  <i
+                    style={{
+                      width: 100 / portraits.length + "%",
+                      transform:
+                        "translateX(" + (start % portraits.length) * 100 + "%)",
+                    }}
+                  />
                 </div>
               </section>
             )}
             <div className="between filters">
               <h2>{t.all}</h2>
               <div>
-                {!query && (
+                {!query && !artist && (
                   <>
                     <label>
                       <SlidersHorizontal />
@@ -366,12 +440,8 @@ export default function Home() {
                   ...songs.filter((s) => !inFocus.has(s.id)),
                   ...highlights,
                 ].map((s) => (
-                  <button
-                    className="row"
-                    key={s.id}
-                    onClick={() => navigate(s.id)}
-                  >
-                    <span className="track">
+                  <div className="row track-row" key={s.id}>
+                    <button className="track" onClick={() => navigate(s.id)}>
                       <i aria-hidden="true" style={art(s)}>
                         {!artistPhoto(s.artist, s.portrait) &&
                           monogram(s.artist)}
@@ -380,8 +450,17 @@ export default function Home() {
                         {s.title}
                         <small>{s.artist}</small>
                       </span>
-                    </span>
-                    <span>{s.artist}</span>
+                    </button>
+                    {artist || !s.artist ? (
+                      <span>{s.artist}</span>
+                    ) : (
+                      <button
+                        className="artist-link"
+                        onClick={() => navigate("", s.artist)}
+                      >
+                        {s.artist}
+                      </button>
+                    )}
                     <span className="category">{s.category}</span>
                     <b>{s.tonality || "—"}</b>
                     <span className="chordlist">
@@ -392,20 +471,22 @@ export default function Home() {
                         ))}
                     </span>
                     <ChevronRight />
-                  </button>
+                  </div>
                 ))}
               </div>
             ) : (
               !loading && (
                 <div className="notice">
                   {t.empty}
-                  <button onClick={() => reset()}>{t.clear}</button>
+                  <button onClick={() => (artist ? back() : reset())}>
+                    {artist ? t.back : t.clear}
+                  </button>
                 </div>
               )
             )}
             {page.nextCursor && !loading && (
               <button
-                className="primary"
+                className="primary more"
                 onClick={() => more(page.nextCursor!)}
               >
                 {t.more}

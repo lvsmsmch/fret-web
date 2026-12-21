@@ -75,3 +75,24 @@ test("capo study preserves pitch and retains all fingerings", async () => {
     ).toEqual(true);
   }
 });
+test("separates tablature, headings and inline chords and preserves flat keys", async () => {
+  const { blocks } = await import("./chords");
+  expect(transpose("Bb/F", 0)).toBe("Bb/F");
+  expect(normalize("[Intro]\nFirst line")).toEqual(["[Intro]", "First line"]);
+  expect(blocks("[G]    [C]\ne|---0----|\nB|---1----|")).toEqual([
+    { tab: "G    C\ne|---0----|\nB|---1----|" },
+  ]);
+  expect(parse("[Bridge]").label).toBe("Bridge");
+});
+test("whitespace survives inline and two-row chord marks", () => {
+  for (const raw of [
+    "[G]salt[D] and light",
+    "[G]   [D]\nsalt and light",
+    "[G] salt [D] and light",
+  ]) {
+    const words = parse(normalize(raw)[0]).words;
+    expect(
+      words.map((word) => word.map((part) => part.text).join("")).join(" "),
+    ).toBe("salt and light");
+  }
+});

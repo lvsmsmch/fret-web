@@ -2,7 +2,6 @@ export const copy = {
   en: {
     credits: "Artist photo credits",
     study: "Practice arrangement · One chord per bar",
-    book: "Songbook",
     search: "Search songs or artists",
     featured: "Featured songs",
     all: "All songs",
@@ -46,7 +45,6 @@ export const copy = {
   de: {
     credits: "Bildnachweise",
     study: "Übungsfassung · Ein Akkord pro Takt",
-    book: "Liederbuch",
     search: "Titel oder Künstler suchen",
     featured: "Empfohlene Songs",
     all: "Alle Songs",
@@ -90,7 +88,6 @@ export const copy = {
   ru: {
     credits: "Авторы фотографий",
     study: "Учебный вариант · Один аккорд на такт",
-    book: "Песенник",
     search: "Поиск по песне или исполнителю",
     featured: "Выбор редакции",
     all: "Все песни",

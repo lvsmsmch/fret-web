@@ -1,6 +1,6 @@
 # Fret Web
 
-Search the [live Fret catalogue](https://web.fret.q7apps.online/) or run the standalone demo locally. The demo includes eight original songs with lyrics and seven accompaniment studies of traditional tunes. Select a chord to hear it or switch between open and capo arrangements. Try **Riverlight**, raise the key by one semitone and play the first chord. Use the arrow controls below the diagram to try another voicing.
+Search the [live Fret catalogue](https://web.fret.q7apps.online/) or run the standalone demo locally. The demo includes eight original songs with lyrics and seven accompaniment studies of traditional tunes. Choose an artist to browse their songs. Hover over or select a chord to see its diagram, then use the play icon to hear it. Try **Riverlight**, raise the key by one semitone and play the first chord. Use the arrow controls below the diagram to try another voicing.
 
 ![Fret desktop catalogue](docs/discover.png)
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Press `/` to focus the search box. Tab through the controls and press Enter to play. Focus the score to scroll with the keyboard.
+Open [localhost:3000](http://localhost:3000). Press `/` to focus the search box. Use Tab to reach a chord and Enter to open its diagram. Press Escape to dismiss it. Focus the score to scroll with the keyboard.
 
 ## Verify
 

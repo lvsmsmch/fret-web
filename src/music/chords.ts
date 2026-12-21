@@ -4,31 +4,71 @@ function pitch(s: string) {
   return mod(names.indexOf(s[0]) + (s[1] === "#" ? 1 : s[1] === "b" ? -1 : 0));
 }
 const chord =
-  /^([A-G][b#]?)((?:m|min|maj|M|dim|aug|\+|°)?(?:2|4|5|6|7|9|11|13)?(?:sus[24]?|add9|maj7|maj9|no3|no5)*(?:[#b](?:5|9|11|13))*)(?:\/([A-G][b#]?))?$/;
+  /^([A-G][b#]?)((?:m|min|maj|M|dim|aug|\+|°)?(?:2|4|5|6|7|9|11|13)?(?:sus[24]?|add(?:2|4|6|9|11|13)|maj7|maj9|no3|no5)*(?:[#b](?:5|9|11|13))*)(?:\/([A-G][b#]?))?$/;
 export function transpose(s: string, n: number) {
   const m = s.match(chord);
-  if (!m) return s;
+  if (!m || n % 12 === 0) return s;
   const move = (note: string) => names[mod(pitch(note) + n)];
   return move(m[1]) + m[2] + (m[3] ? "/" + move(m[3]) : "");
+}
+const tabString = (line: string) =>
+  /^(?:[a-g][#b]?\s?)?[|:]/i.test(line.trim()) &&
+  (line.match(/-/g)?.length || 0) >= 4;
+const chordRow = (line: string) =>
+  !!line.trim() &&
+  line
+    .trim()
+    .split(/\s+/)
+    .every((t) => chord.test(t.replace(/^\[|\]$/g, "")));
+export function blocks(raw: string, steps = 0) {
+  const rows = normalize(raw);
+  const out: (string | { tab: string })[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const line = rows[i];
+    const strings = tabString(line);
+    if (
+      !strings &&
+      (!rows[i + 1] || !tabString(rows[i + 1]) || !chordRow(line))
+    ) {
+      out.push(line);
+      continue;
+    }
+    const older = out.at(-1);
+    const text = strings
+      ? line
+      : line.replace(/[\[\]]/g, "").replace(/\S+/g, (x) => transpose(x, steps));
+    if (older && typeof older === "object") older.tab += "\n" + text;
+    else out.push({ tab: text });
+  }
+  return out;
 }
 export function normalize(raw: string) {
   const rows = raw
     .replace(/\[ch\]\s*(.*?)\s*\[\/ch\]/gi, "[$1]")
+    .replace(/\[\/?tab\]/gi, "")
+    .replace(/\t/g, "    ")
     .split(/\r\n?|\n/);
   return rows
     .map((line, i) => {
       const next = rows[i + 1];
       if (
         !next?.trim() ||
+        tabString(next) ||
+        /^\(.{1,24}\)$/.test(next.trim()) ||
         /[[{]|:$/.test(next) ||
         !line.includes("[") ||
+        [...line.matchAll(/\[([^\]]+)\]/g)].some(
+          (m) => !chord.test(m[1].trim()),
+        ) ||
         line.replace(/\[[^\]]+\]/g, "").trim()
       )
         return line;
       let result = next;
       const marks = [...line.matchAll(/\[([^\]]+)\]/g)];
       for (let j = marks.length - 1; j >= 0; j--) {
-        const at = Math.max(0, marks[j].index! - 2 * j);
+        let at = Math.max(0, marks[j].index! - 2 * j);
+        // Keep the original space when a chord sits between words.
+        while (at < next.length && /\s/.test(next[at])) at++;
         result = result.slice(0, at) + marks[j][0] + result.slice(at);
       }
       rows[i + 1] = "";
@@ -37,14 +77,21 @@ export function normalize(raw: string) {
     .filter((s) => s.trim());
 }
 export function parse(line: string, steps = 0) {
-  const label = line.match(
-    /^\{\s*(?:section|c|comment|soh)\s*:\s*(.*?)\}|^(.{1,24}):$|^\((.{1,24})\)$/i,
-  );
+  const heading = line.trim().match(/^\[([^\]]+)\]$/);
+  if (heading && !chord.test(heading[1].trim()))
+    return { label: heading[1], words: [] };
+  const label = line
+    .trim()
+    .match(
+      /^\{\s*(?:section|c|comment|soh)\s*:\s*(.*?)\}|^(.{1,24}):$|^\((.{1,24})\)$/i,
+    );
   if (label) return { label: label.slice(1).find(Boolean), words: [] };
   // Keep each mark and its syllable in the same inline box during reflow.
   const words = line
     .trim()
-    .replace(/\[([^\]]+)\]\s+(?=[^\s[])/g, "[$1]")
+    .replace(/(^|\s)\[([^\]]+)\]\s+(?=[^\s[])/g, (part, space, token) =>
+      chord.test(token.trim()) ? space + "[" + token + "]" : part,
+    )
     .split(/\s+/)
     .map((word) => {
       const parts = word.split(/\[([^\]]+)\]/);
@@ -75,6 +122,7 @@ const open: Record<string, number[]> = {
   "D/F#": [2, 0, 0, 2, 3, 2],
 };
 export function shapes(name: string) {
+  if (open[name] && /\//.test(name)) return [open[name]];
   const m = name.match(chord);
   if (!m || !["", "m", "7", "m7", "maj7"].includes(m[2])) return [];
   const root = pitch(m[1]),

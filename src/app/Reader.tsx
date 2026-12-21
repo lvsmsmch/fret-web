@@ -2,16 +2,22 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Play,
-  Square,
+  X,
   Pause,
   Minus,
   Plus,
-  RotateCcw,
+  ArrowDown,
   ChevronLeft,
   ChevronRight,
-  Volume2,
 } from "lucide-react";
-import { parse, normalize, transpose, shapes, notes } from "@/music/chords";
+import {
+  blocks,
+  parse,
+  normalize,
+  transpose,
+  shapes,
+  notes,
+} from "@/music/chords";
 import { artistPhoto } from "@/catalog/art";
 import { play, stop } from "@/music/audio";
 import type { Song } from "@/catalog/model";
@@ -83,16 +89,26 @@ export function Sheet({
   chart = false,
   choose,
   selected,
+  hover,
+  leave,
 }: {
   content: string;
   steps?: number;
   chart?: boolean;
-  choose?: (name: string) => void;
+  choose?: (name: string, anchor: HTMLButtonElement) => void;
+  hover?: (name: string, anchor: HTMLButtonElement) => void;
+  leave?: () => void;
   selected?: string;
 }) {
   return (
     <div className="sheet">
-      {normalize(content).map((line, i) => {
+      {blocks(content, steps).map((line, i) => {
+        if (typeof line !== "string")
+          return (
+            <pre key={i} className="tablature">
+              {line.tab}
+            </pre>
+          );
         const { label, words } = parse(line, steps);
         return label ? (
           <h3 key={i}>{label}</h3>
@@ -108,7 +124,12 @@ export function Sheet({
                         (choose ? (
                           <button
                             aria-pressed={name === selected}
-                            onClick={() => choose(name)}
+                            onPointerEnter={(e) => {
+                              if (e.pointerType === "mouse")
+                                hover?.(name, e.currentTarget);
+                            }}
+                            onPointerLeave={leave}
+                            onClick={(e) => choose(name, e.currentTarget)}
                           >
                             {name}
                           </button>
@@ -138,20 +159,69 @@ export function chordNames(content: string, steps = 0) {
     ),
   ];
 }
-export default function Reader({ song, t }: { song: Song; t: Labels }) {
+export default function Reader({
+  song,
+  t,
+  compact,
+}: {
+  song: Song;
+  t: Labels;
+  compact?: boolean;
+}) {
   const [steps, setSteps] = useState(0),
-    [size, setSize] = useState(21),
+    [size, setSize] = useState(17),
     [speed, setSpeed] = useState(1),
     [running, run] = useState(false),
-    [selected, select] = useState(0),
+    [selected, select] = useState(""),
+    [position, place] = useState({ left: 0, top: 0 }),
     [index, setIndex] = useState(0),
     [failed, fail] = useState(false);
-  const all = chordNames(song.content, steps),
-    name = all[selected] || "",
+  const name = selected,
     variants = shapes(name),
     shape = variants[index];
   const scroll = useRef<HTMLDivElement>(null);
-  useEffect(() => () => stop(), []);
+  const popup = useRef<HTMLElement>(null);
+  const locked = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function close() {
+    clearTimeout(timer.current);
+    locked.current = false;
+    select("");
+    stop();
+  }
+  function leave() {
+    clearTimeout(timer.current);
+    if (!locked.current)
+      timer.current = setTimeout(() => {
+        if (!locked.current) close();
+      }, 220);
+  }
+  useEffect(() => {
+    function outside(e: PointerEvent) {
+      if (
+        e.target instanceof Element &&
+        !popup.current?.contains(e.target) &&
+        !e.target.closest(".beat button")
+      )
+        close();
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape" && popup.current) {
+        e.preventDefault();
+        close();
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("resize", close);
+    return () => {
+      clearTimeout(timer.current);
+      stop();
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", close);
+    };
+  }, []);
   useEffect(() => {
     const box = scroll.current;
     if (!running || !box) return;
@@ -171,16 +241,34 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
     fail(false);
     void play(s, song.capo).catch(() => fail(true));
   }
-  function choose(n: string) {
-    stop();
-    select(all.indexOf(n));
-    const choice = n === name ? index : 0;
-    setIndex(choice);
-    const s = shapes(n)[choice];
-    if (s) sound(s);
+  function choose(n: string, anchor: HTMLButtonElement, pin = true) {
+    if (!pin && locked.current) return;
+    clearTimeout(timer.current);
+    locked.current = pin;
+    if (n !== name) {
+      stop();
+      setIndex(0);
+      fail(false);
+    }
+    const rect = anchor.getBoundingClientRect();
+    const h = shapes(n).length ? 235 : 94;
+    place({
+      left: Math.max(
+        8,
+        Math.min(innerWidth - 256, rect.left + rect.width / 2 - 124),
+      ),
+      top: Math.max(
+        8,
+        rect.bottom + h + 16 > innerHeight && rect.top > h + 10
+          ? rect.top - h - 8
+          : Math.min(innerHeight - h - 8, rect.bottom + 8),
+      ),
+    });
+    select(n);
+    if (pin) run(false);
   }
   function shift(n: number) {
-    stop();
+    close();
     setSteps(n);
     setIndex(0);
   }
@@ -209,14 +297,20 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
           >
             <Plus />
           </button>
-          <button aria-label={t.reset} title={t.reset} onClick={() => shift(0)}>
-            <RotateCcw />
-          </button>
+          {steps !== 0 && (
+            <button
+              aria-label={t.reset}
+              className="reset-key"
+              onClick={() => shift(0)}
+            >
+              {t.reset}
+            </button>
+          )}
         </div>
         <div className="cluster">
           <button
             aria-label={t.size + " −"}
-            disabled={size <= 15}
+            disabled={size <= 13}
             onClick={() => setSize(size - 2)}
           >
             A−
@@ -229,7 +323,7 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
             A+
           </button>
         </div>
-        <div className="cluster">
+        <div className="cluster scroll-control">
           <button
             onClick={() => {
               const box = scroll.current!;
@@ -238,7 +332,7 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
               run(!running);
             }}
           >
-            {running ? <Pause /> : <Play />}
+            {running ? <Pause /> : <ArrowDown />}
             {running ? t.pause : t.scroll}
           </button>
           <select
@@ -260,10 +354,13 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
         ref={scroll}
         tabIndex={0}
         style={{ fontSize: size }}
+        onScroll={() => {
+          if (name) close();
+        }}
         onWheel={() => run(false)}
         onTouchStart={() => run(false)}
       >
-        {artistPhoto(song.artist, song.portrait) && (
+        {!compact && artistPhoto(song.artist, song.portrait) && (
           <i
             aria-hidden="true"
             className="artist-photo"
@@ -272,10 +369,10 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
             }}
           />
         )}
-        <h1>{song.title}</h1>
+        {!compact && <h1>{song.title}</h1>}
         <div className="by">
-          {song.artist}
-          {song.capo > 0 && " · " + t.capo + " " + song.capo}
+          {!compact && song.artist}
+          {song.capo > 0 && (compact ? "" : " · ") + t.capo + " " + song.capo}
         </div>
         {song.meter && (
           <p className="study">
@@ -288,65 +385,71 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
           steps={steps}
           selected={name}
           choose={choose}
+          hover={(n, a) => choose(n, a, false)}
+          leave={leave}
         />
       </div>
       {name && (
-        <aside>
-          <div className="pills">
-            {all.map((n) => (
+        <aside
+          className="chord-popup"
+          ref={popup}
+          style={position}
+          onPointerEnter={() => clearTimeout(timer.current)}
+          onPointerLeave={leave}
+          onPointerDown={() => {
+            locked.current = true;
+          }}
+          aria-label={name}
+        >
+          <div className="details">
+            <h2>{name}</h2>
+            {shape && (
               <button
-                key={n}
-                aria-pressed={name === n}
-                onClick={() => choose(n)}
+                aria-label={t.play}
+                title={t.play}
+                className="hear"
+                onClick={() => sound(shape)}
               >
-                {n}
+                <Play />
               </button>
-            ))}
+            )}
+            <button aria-label={t.close} onClick={close}>
+              <X />
+            </button>
           </div>
           {shape ? (
             <>
               <Diagram shape={shape} />
-              <div className="details">
-                <h2>{name}</h2>
+              <div className="switch">
+                <button
+                  aria-label={t.prev}
+                  disabled={!index}
+                  onClick={() => {
+                    stop();
+                    setIndex(index - 1);
+                  }}
+                >
+                  <ChevronLeft />
+                </button>
                 <small>
                   {notes(shape, name)
                     .map((n) => transpose(n, song.capo))
                     .join(" · ")}
-                </small>
-                <div className="switch">
-                  <button
-                    aria-label={t.prev}
-                    disabled={!index}
-                    onClick={() => {
-                      stop();
-                      setIndex(index - 1);
-                    }}
-                  >
-                    <ChevronLeft />
-                  </button>
+                  <br />
                   {index + 1} / {variants.length}
-                  <button
-                    aria-label={t.next}
-                    disabled={index >= variants.length - 1}
-                    onClick={() => {
-                      stop();
-                      setIndex(index + 1);
-                    }}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-                <div className="switch">
-                  <button className="primary" onClick={() => sound(shape)}>
-                    <Volume2 />
-                    {t.play}
-                  </button>
-                  <button aria-label={t.stop} title={t.stop} onClick={stop}>
-                    <Square />
-                  </button>
-                </div>
-                {failed && <p role="alert">{t.audio}</p>}
+                </small>
+                <button
+                  aria-label={t.next}
+                  disabled={index >= variants.length - 1}
+                  onClick={() => {
+                    stop();
+                    setIndex(index + 1);
+                  }}
+                >
+                  <ChevronRight />
+                </button>
               </div>
+              {failed && <p role="alert">{t.audio}</p>}
             </>
           ) : (
             <p>{t.unknown}</p>
