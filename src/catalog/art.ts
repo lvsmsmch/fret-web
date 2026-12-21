@@ -8,9 +8,15 @@ const portraits: Record<string, [string, number]> = {
   "johnny cash": ["johnny-cash", 30],
   "louis armstrong": ["louis-armstrong", 24],
 };
-export function artistPhoto(artist: string) {
+export function artistPhoto(artist: string, slug?: string) {
   const key = artist.trim().toLowerCase();
-  if (!Object.hasOwn(portraits, key)) return;
+  if (!Object.hasOwn(portraits, key)) {
+    if (!slug || !/^[a-z0-9_-]+$/i.test(slug)) return;
+    return {
+      url: 'url("https://fret.q7apps.online/artists/' + slug + '.jpg")',
+      y: 27,
+    };
+  }
   const [file, y] = portraits[key];
   return { url: 'url("/artists/' + file + '.jpg")', y };
 }

@@ -1,4 +1,23 @@
 import { z } from "zod";
+export const genres = [
+  "pop",
+  "rock",
+  "rap",
+  "indie",
+  "electronic",
+  "kpop",
+  "metal",
+  "punk",
+  "postpunk",
+  "country",
+  "rnb",
+  "folk",
+  "bard",
+  "blues",
+  "jazz",
+  "classical",
+  "other",
+] as const;
 export const version = z.object({
   id: z.string(),
   tonality: z.string().nullish(),
@@ -10,9 +29,14 @@ export const song = version.extend({
   artist: z.string().default(""),
   category: z.string(),
   meter: z.string().optional(),
+  portrait: z
+    .string()
+    .regex(/^[a-z0-9_-]+$/i)
+    .optional(),
 });
 export const page = z.object({
   songs: z.array(song),
+  live: z.boolean().optional(),
   nextCursor: z.string().nullish(),
 });
 export type Song = z.infer<typeof song>;

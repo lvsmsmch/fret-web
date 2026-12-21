@@ -1,5 +1,6 @@
 "use client";
 import { artistPhoto } from "@/catalog/art";
+import { genres } from "@/catalog/model";
 import Account from "./Account";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -19,7 +20,7 @@ import { copy, type Lang } from "./copy";
 import Reader, { chordNames } from "./Reader";
 import type { Detail, Page, Song } from "@/catalog/model";
 const art = (song: Song, cover = false) => {
-  const photo = artistPhoto(song.artist);
+  const photo = artistPhoto(song.artist, song.portrait);
   if (!photo) return {};
   return {
     backgroundImage:
@@ -141,7 +142,8 @@ export default function Home() {
     slide(0);
   }
   const songs = page.songs;
-  const portraits = songs.filter((s) => artistPhoto(s.artist));
+  const live = page.live === true;
+  const portraits = songs.filter((s) => artistPhoto(s.artist, s.portrait));
   const featured =
     !query && !genre && sort === "popular" && portraits.length >= 3;
   const cards = featured
@@ -315,15 +317,18 @@ export default function Home() {
                         }}
                       >
                         <option value="">{t.genre}</option>
-                        {[
-                          "indie",
-                          "pop",
-                          "rock",
-                          "folk",
-                          "jazz",
-                          "country",
-                          "blues",
-                        ].map((g) => (
+                        {(live
+                          ? genres
+                          : [
+                              "indie",
+                              "pop",
+                              "rock",
+                              "folk",
+                              "jazz",
+                              "country",
+                              "blues",
+                            ]
+                        ).map((g) => (
                           <option value={g} key={g}>
                             {g}
                           </option>
@@ -368,7 +373,8 @@ export default function Home() {
                   >
                     <span className="track">
                       <i aria-hidden="true" style={art(s)}>
-                        {!artistPhoto(s.artist) && monogram(s.artist)}
+                        {!artistPhoto(s.artist, s.portrait) &&
+                          monogram(s.artist)}
                       </i>
                       <span>
                         {s.title}
@@ -408,7 +414,11 @@ export default function Home() {
             {portraits.length > 0 && (
               <footer>
                 <a
-                  href="/credits.html"
+                  href={
+                    live
+                      ? "https://fret.q7apps.online/artists/credits/"
+                      : "/credits.html"
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                 >

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
-import { page, song, version } from "@/catalog/model";
+import { genres, page, song, version } from "@/catalog/model";
 
 const cookie = "__Host-fret";
 const settings = {
@@ -11,9 +11,8 @@ const settings = {
   path: "/",
 } as const;
 const account = () =>
-  process.env.FRET_SOURCE === "http" &&
-  process.env.FRET_ACCOUNTS === "enabled" &&
-  !!process.env.FRET_ORIGIN;
+  process.env.FRET_ACCOUNTS === "enabled" && !!process.env.FRET_ORIGIN;
+const catalog = () => process.env.FRET_SOURCE === "http";
 const client = () => process.env.FRET_GOOGLE_CLIENT_ID || "";
 const send = (data: unknown, status = 200) =>
   Response.json(data, {
@@ -53,7 +52,7 @@ const input = z.discriminatedUnion("action", [
     action: z.literal("create"),
     title: z.string().trim().min(1).max(60),
     artist: z.string().trim().max(60),
-    category: z.enum(["folk", "indie", "pop", "rock"]),
+    category: z.enum(genres),
     visibility: z.union([z.literal(1), z.literal(0)]),
     ...score,
   }),
@@ -87,7 +86,19 @@ async function api(path: string, token?: string, body?: object) {
 export async function GET() {
   if (!account()) return send({ enabled: false });
   const jar = await cookies();
-  return send({ enabled: true, google: client(), signed: jar.has(cookie) });
+  const state = { enabled: true, google: client(), catalog: catalog() };
+  const token = jar.get(cookie)?.value;
+  if (!token) return send({ ...state, signed: false });
+  try {
+    login.parse(await api("auth/me", token));
+    return send({ ...state, signed: true });
+  } catch (error) {
+    if (error instanceof ApiFailure && error.status === 401) {
+      jar.set(cookie, "", { ...settings, maxAge: 0 });
+      return send({ ...state, signed: false });
+    }
+    return send({ error: "Unavailable" }, 502);
+  }
 }
 export async function POST(request: Request) {
   if (!account()) return send({}, 404);
@@ -143,6 +154,7 @@ export async function POST(request: Request) {
       }
       return send({ ok: true });
     }
+    if (!catalog()) return send({}, 403);
     const me = login.parse(await api("auth/me", token));
     if (data.action === "list") {
       const params = new URLSearchParams({ size: "100" });

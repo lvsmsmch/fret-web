@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { UserRound, X, Bookmark, Plus } from "lucide-react";
 import type { Lang } from "./copy";
 import { copy } from "./copy";
-import type { Song, Page } from "@/catalog/model";
+import { genres, type Song, type Page } from "@/catalog/model";
 import Reader, { Sheet } from "./Reader";
 const text = {
   en: [
@@ -97,7 +97,12 @@ type Mode =
   | "create"
   | "version"
   | "read";
-type Config = { enabled: boolean; signed: boolean; google?: string };
+type Config = {
+  catalog: boolean;
+  enabled: boolean;
+  signed: boolean;
+  google?: string;
+};
 type Google = {
   accounts: {
     id: {
@@ -168,6 +173,11 @@ export default function Account({
   async function library() {
     set("list");
     ready(false);
+    if (!config?.catalog) {
+      update([]);
+      ready(true);
+      return;
+    }
     let cursor: string | undefined;
     const all: Song[] = [];
     do {
@@ -227,7 +237,7 @@ export default function Account({
     start: 2,
     verify: 6,
     signup: 2,
-    list: 9,
+    list: config.catalog ? 9 : 0,
     create: 10,
     version: 11,
     read: 9,
@@ -243,6 +253,7 @@ export default function Account({
         }}
       >
         <UserRound />
+        {config.signed && <span aria-hidden="true">✓</span>}
       </button>
       <dialog
         ref={dialog}
@@ -266,11 +277,13 @@ export default function Account({
         <fieldset disabled={busy}>
           {mode === "list" ? (
             <>
-              <button onClick={() => change("create")}>
-                <Plus />
-                {l[10]}
-              </button>
-              {song && loaded && (
+              {config.catalog && (
+                <button onClick={() => change("create")}>
+                  <Plus />
+                  {l[10]}
+                </button>
+              )}
+              {config.catalog && song && loaded && (
                 <>
                   <button
                     onClick={() =>
@@ -292,7 +305,18 @@ export default function Account({
               {!loaded && !busy && (
                 <button onClick={() => void run(library)}>{t.retry}</button>
               )}
-              {loaded && !saved.length && <p>{l[20]}</p>}
+              {!config.catalog && (
+                <p>
+                  {
+                    {
+                      en: "Signed in to Fret",
+                      ru: "Вы вошли в Fret",
+                      de: "Bei Fret angemeldet",
+                    }[lang]
+                  }
+                </p>
+              )}
+              {config.catalog && loaded && !saved.length && <p>{l[20]}</p>}
               {saved.map((s) => (
                 <div key={s.id} className="between">
                   <button
@@ -382,7 +406,7 @@ export default function Account({
                     maxLength={60}
                   />
                   <select aria-label={t.genre} name="category">
-                    {["folk", "indie", "pop", "rock"].map((x) => (
+                    {genres.map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
@@ -508,6 +532,19 @@ export default function Account({
               >
                 {l[mode === "login" ? 2 : 1]}
               </button>
+              <a
+                href="https://fret.q7apps.online/privacy/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {
+                  {
+                    en: "Privacy",
+                    de: "Datenschutz",
+                    ru: "Конфиденциальность",
+                  }[lang]
+                }
+              </a>
               {config.google && mode === "login" && (
                 <div ref={google}>
                   <button type="button" onClick={googleLogin}>

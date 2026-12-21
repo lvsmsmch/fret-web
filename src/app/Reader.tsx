@@ -263,11 +263,13 @@ export default function Reader({ song, t }: { song: Song; t: Labels }) {
         onWheel={() => run(false)}
         onTouchStart={() => run(false)}
       >
-        {artistPhoto(song.artist) && (
+        {artistPhoto(song.artist, song.portrait) && (
           <i
             aria-hidden="true"
             className="artist-photo"
-            style={{ backgroundImage: artistPhoto(song.artist)?.url }}
+            style={{
+              backgroundImage: artistPhoto(song.artist, song.portrait)?.url,
+            }}
           />
         )}
         <h1>{song.title}</h1>

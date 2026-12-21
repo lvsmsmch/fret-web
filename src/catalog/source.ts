@@ -1,4 +1,7 @@
 import "server-only";
+import { createHmac } from "node:crypto";
+import { isIP } from "node:net";
+import { illustrated } from "./photos";
 import { withCapo } from "./standards";
 import { z } from "zod";
 import { examples } from "./examples";
@@ -42,8 +45,21 @@ const local: Catalog = {
 };
 const visible = song
   .extend({ visibility: z.literal(0) })
-  .transform((s) => song.parse({ ...s, meter: undefined }));
-export function source(): Catalog {
+  .transform((s) =>
+    song.parse({ ...s, meter: undefined, portrait: undefined }),
+  );
+function quotaHeaders(request?: Request) {
+  const key = process.env.WEB_BFF_KEY;
+  if (process.env.VERCEL !== "1" || !key || key.length < 32) return undefined;
+  const ip = request?.headers.get("x-vercel-forwarded-for");
+  if (!ip || !isIP(ip)) return undefined;
+  const bucket = createHmac("sha256", key)
+    .update(new Date().toISOString().slice(0, 10) + "|" + ip)
+    .digest("hex");
+  return { "X-Web-Key": key, "X-Client-Ip": bucket };
+}
+
+export function source(request?: Request): Catalog {
   if (!process.env.FRET_SOURCE || process.env.FRET_SOURCE === "local")
     return local;
   if (process.env.FRET_SOURCE !== "http") throw new Unavailable(503);
@@ -53,7 +69,8 @@ export function source(): Catalog {
       {
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(7000),
+        headers: quotaHeaders(request),
+        signal: AbortSignal.timeout(30000),
       },
     );
     if (!response.ok)
@@ -80,7 +97,7 @@ export function source(): Catalog {
         page.extend({ songs: z.array(visible) }),
       );
       if (!artist && cursor >= (q ? 20 : 50)) data.nextCursor = null;
-      return data;
+      return { ...data, live: true, songs: await illustrated(data.songs) };
     },
     async detail(id) {
       const path = "songs/" + encodeURIComponent(id);
@@ -91,7 +108,7 @@ export function source(): Catalog {
           z.object({ versions: z.array(version).default([]) }),
         ),
       ]);
-      return { song: s, versions: v.versions };
+      return { song: (await illustrated([s]))[0], versions: v.versions };
     },
     async ideas(lang) {
       return (

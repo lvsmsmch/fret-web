@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       cursor > (artist ? 1e6 : q ? 20 : 50)
     )
       throw new Unavailable(400);
-    const store = source();
+    const store = source(request);
     const result = id
       ? await store.detail(id)
       : query.has("ideas")
