@@ -7,6 +7,7 @@ import {
   shapes,
   midi,
   names,
+  voicing,
 } from "./chords";
 import { pluck } from "./audio";
 test("bass and root move together", () => {
@@ -105,7 +106,7 @@ test("mobile voicings have playable fret ranges, matching bass notes and no miss
         .words.flat()
         .at(-1)?.name,
     ).toBe(name);
-    expect(shapes(name), name).toEqual(positions);
+    expect(shapes(name), name).toEqual(expect.arrayContaining(positions));
     for (const form of positions) {
       expect(form).toHaveLength(6);
       const pressed = form.filter((f) => f > 0);
@@ -136,5 +137,53 @@ test("extended and slash chords retain their intervals under transposition", () 
         );
       }
     }
+  }
+});
+test("chords past the end of a lyric stay separate and never nest", () => {
+  const [line] = normalize("[Em]      [D]     [G] [A]\nneeds");
+  expect(line).toBe("[Em]needs [D] [G] [A]");
+  expect(
+    parse(line)
+      .words.flat()
+      .map((beat) => beat.name)
+      .filter(Boolean),
+  ).toEqual(["Em", "D", "G", "A"]);
+  expect(normalize("   [G][A]\nsalt")).toEqual(["sal[G]t [A]"]);
+});
+test("rests, German B and spelled alterations are read as chords", () => {
+  expect(normalize("N.C.\nHello there")).toEqual(["[N.C.]Hello there"]);
+  expect(parse("[N.C.]Hello").words[0][1]).toEqual({
+    name: "",
+    text: "Hello",
+    rest: true,
+  });
+  expect(shapes("Hm")).toEqual(shapes("Bm"));
+  expect(transpose("Hm", 1)).toBe("Cm");
+  expect(shapes("A7-5")).toEqual(shapes("A7b5"));
+  expect(shapes("E+5")).toEqual(shapes("Eaug"));
+  expect(shapes("Eadd6")).toEqual(shapes("E6"));
+  expect(voicing("E7/G#")).toEqual({ name: "E7", forms: shapes("E7") });
+});
+test("a chord between two words sits on the second, a repeat mark stays apart", () => {
+  const text = (raw: string) =>
+    parse(raw).words.map((w) => w.map((b) => b.name + ":" + b.text).join("|"));
+  expect(text("He [G]  goes")).toEqual([":He", ":|G:goes"]);
+  expect(text("He[G] goes")).toEqual([":He", ":|G:goes"]);
+  expect(text("[Em] [F#7] x2")).toEqual([":|Em:", ":|F#7:", ":x2"]);
+});
+test("open shapes come first and contain the right notes", () => {
+  for (const [name, tones] of [
+    ["C7", "C E A#"], // The common open C7 leaves out the fifth.
+    ["D7", "D F# A C"],
+    ["G7", "G B D F"],
+    ["B7", "B D# F# A"],
+    ["Dm7", "D F A C"],
+    ["Cmaj7", "C E G B"],
+    ["Dmaj7", "D F# A C#"],
+    ["Fmaj7", "F A C E"],
+    ["Gmaj7", "G B D F#"],
+  ]) {
+    expect(Math.max(...shapes(name)[0]), name).toBeLessThan(4);
+    expect(notes(shapes(name)[0], name).join(" "), name).toBe(tones);
   }
 });

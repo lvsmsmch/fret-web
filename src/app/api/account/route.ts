@@ -9,6 +9,7 @@ const settings = {
   secure: true,
   sameSite: "strict",
   path: "/",
+  maxAge: 60 * 60 * 24 * 60,
 } as const;
 const account = () =>
   process.env.FRET_ACCOUNTS === "enabled" && !!process.env.FRET_ORIGIN;
@@ -40,6 +41,9 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), email }),
   z.object({ action: z.literal("verify"), email, code }),
   z.object({ action: z.literal("signup"), email, code, password }),
+  z.object({ action: z.literal("forgot"), email }),
+  z.object({ action: z.literal("check"), email, code }),
+  z.object({ action: z.literal("reset"), email, code, password }),
   z.object({ action: z.literal("google"), credential: z.string().max(8000) }),
   z.object({ action: z.literal("logout") }),
   z.object({
@@ -121,10 +125,32 @@ export async function POST(request: Request) {
       await api("auth/email/signup/" + action, undefined, rest);
       return send({ ok: true });
     }
-    if (data.action === "google" || action === "login" || action === "signup") {
+    if (action === "forgot" || action === "check") {
+      await api(
+        "auth/email/" +
+          (action === "forgot" ? "forgot-password" : "reset/verify"),
+        undefined,
+        rest,
+      );
+      return send({ ok: true });
+    }
+    if (
+      data.action === "google" ||
+      action === "login" ||
+      action === "signup" ||
+      data.action === "reset"
+    ) {
       let path =
-        action === "login" ? "auth/email/login" : "auth/email/signup/complete";
+        action === "signup" ? "auth/email/signup/complete" : "auth/email/login";
       let payload: object = rest;
+      if (data.action === "reset") {
+        await api("auth/email/reset-password", undefined, {
+          email: data.email,
+          code: data.code,
+          newPassword: data.password,
+        });
+        payload = { email: data.email, password: data.password };
+      }
       if (data.action === "google") {
         const audience = client();
         if (!audience) return send({}, 403);

@@ -44,7 +44,7 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await expect(page.locator(".track-row")).toHaveCount(2);
   await search.fill("Riverlight");
   await page.locator("button.track").first().click();
-  await expect(page.locator(".song-heading h1")).toHaveText("Riverlight");
+  await expect(page.locator(".crumb h1")).toHaveText("Riverlight");
   await expect(page.getByLabel("Reset key")).toHaveCount(0);
   await page.getByLabel("Key +").click();
   await page.locator(".beat button").first().click();
@@ -64,7 +64,7 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await expect.poll(() => page.evaluate(() => window.meter())).toBe(0);
   expect(await page.evaluate(() => window.stops)).toBeGreaterThanOrEqual(6);
   await page.locator(".beat button").first().click();
-  const diagram = page.locator(".diagram"),
+  const diagram = page.locator(".chord-popup .diagram"),
     original = await diagram.getAttribute("aria-label");
   await page.getByLabel("Next").click();
   await expect(diagram).not.toHaveAttribute("aria-label", original!);
@@ -75,13 +75,13 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await page.getByLabel("Speed").selectOption("3");
   const autoScroll = page.locator(".scroll-control button");
   await expect(autoScroll.locator(".lucide-play")).toBeVisible();
-  await page.getByText("Auto-scroll").click();
+  await page.getByLabel("Auto-scroll").click();
   await expect(autoScroll.locator(".lucide-pause")).toBeVisible();
   const paper = page.locator(".paper");
   await expect
     .poll(() => paper.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(10);
-  await page.getByText("Pause").click();
+  await page.getByLabel("Pause").click();
   await expect(autoScroll.locator(".lucide-play")).toBeVisible();
   const top = await paper.evaluate((el) => el.scrollTop);
   await page.waitForTimeout(140);
@@ -92,7 +92,7 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await page.getByLabel("Sprache").selectOption("ru");
   await search.fill("Линия моря");
   await page.locator("button.track").first().click();
-  await expect(page.locator(".song-heading")).toContainText("Северный ветер");
+  await expect(page.locator(".crumb")).toContainText("Северный ветер");
   await expect(paper).toContainText("пирсе");
   await page.evaluate(() => document.fonts.ready);
   for (const width of [320, 400, 850]) {
@@ -138,30 +138,23 @@ test("guest API validates pages, handles missing songs and never sets a session"
     ).status(),
   ).toBe(404);
 });
-test("featured portraits, crop, alternate capo score, back navigation and unavailable songs", async ({
+test("artists, alternate capo score, back navigation and unavailable songs", async ({
   page,
 }) => {
   await page.goto("/");
-  const first = page.locator(".cover").first();
-  await expect(first).toContainText("Ed Sheeran");
-  const check = async () => {
-    const style = await first.evaluate((e) => {
-      const css = getComputedStyle(e);
-      return [css.backgroundImage, css.borderWidth, css.backgroundSize];
-    });
-    expect(style[0]).toContain("linear-gradient");
-    expect(style[0]).toContain("/artists/");
-    expect(style[1]).toBe("0px");
-    expect(style[2]).toBe("cover");
-  };
-  await check();
-  const list = await page.locator("button.track").allTextContents();
-  await page.getByLabel("Next").click();
-  await expect(first).toContainText("Taylor Swift");
-  await check();
-  expect(await page.locator("button.track").allTextContents()).toEqual(list);
-  await first.click();
-  await expect(page.locator(".song-heading h1")).toHaveText("Silent Night");
+  const cover = page.locator(".cover");
+  await expect(cover.first()).toContainText("Ed Sheeran");
+  expect(
+    await cover.first().evaluate((e) => getComputedStyle(e).backgroundImage),
+  ).toContain("/artists/");
+  const names = await cover.allTextContents();
+  expect(new Set(names).size).toBe(names.length);
+  await cover.filter({ hasText: "Taylor Swift" }).click();
+  await expect(page.locator(".crumb h1")).toHaveText("Taylor Swift");
+  await expect(page).toHaveTitle("Taylor Swift · Fret");
+  await page.locator("button.track").first().click();
+  await expect(page.locator(".crumb h1")).toHaveText("Silent Night");
+  await expect(page).toHaveTitle("Silent Night · Taylor Swift · Fret");
   await expect(page.locator(".sheet button")).toHaveCount(32);
   const chordSize = () =>
     page
@@ -172,30 +165,148 @@ test("featured portraits, crop, alternate capo score, back navigation and unavai
   await page.getByLabel("Text size +").click();
   expect(await chordSize()).toBeGreaterThan(size);
   await page.getByLabel("Version").selectOption("1");
-  await expect(page.locator(".by")).toContainText("Capo 2");
   await expect(page.locator(".sheet button").first()).toHaveText("F");
   await page.goBack();
-  await expect(first).toContainText("Taylor Swift");
+  await expect(page.locator(".crumb h1")).toHaveText("Taylor Swift");
   await page.goto("/?song=missing");
   await expect(page.locator("main").getByRole("alert")).toContainText(
-    "Song unavailable",
+    "This song is unavailable",
   );
-  await page.getByLabel("Back", { exact: true }).click();
-  await expect(first).toBeVisible();
+  await page.getByRole("button", { name: "All songs" }).click();
+  await expect(cover.first()).toBeVisible();
 });
 test("open the artist from the chart, select a song and retrace both steps", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.locator(".cover").first().click();
-  const link = page.locator(".song-heading .artist-link");
+  await page.locator("button.track").first().click();
+  const link = page.locator(".crumb .artist-link");
   const artist = await link.innerText();
   await link.click();
-  await expect(page.locator(".song-heading h1")).toHaveText(artist);
+  await expect(page.locator(".crumb h1")).toHaveText(artist);
   await page.locator("button.track").first().click();
   await expect(link).toHaveText(artist);
   await page.getByLabel("Back", { exact: true }).click();
-  await expect(page.locator(".song-heading h1")).toHaveText(artist);
+  await expect(page.locator(".crumb h1")).toHaveText(artist);
   await page.goBack();
   await expect(link).toHaveText(artist);
+});
+test("search, filters, scroll position and preferences survive navigation", async ({
+  page,
+}) => {
+  await page.goto("/?q=june");
+  const rows = page.locator(".track-row");
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole("textbox")).toHaveValue("june");
+  await page.getByLabel("Clear search").click();
+  await expect(page).toHaveURL(/\/$/);
+  const total = await rows.count().then(async () => {
+    await expect.poll(() => rows.count()).toBeGreaterThan(8);
+    return rows.count();
+  });
+  await page.evaluate(() => scrollTo(0, 420));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  const y = await page.evaluate(() => scrollY);
+  let requests = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/api/songs?") && !r.url().includes("id=")) requests++;
+  });
+  await rows.nth(7).locator(".track").click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  await page.goBack();
+  await expect(rows).toHaveCount(total);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(y, -1);
+  expect(requests).toBe(0);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect(page).toHaveURL(/sort=new/);
+  await page.getByRole("button", { name: "Folk" }).click();
+  await expect(page).toHaveURL(/genre=folk/);
+  await page.getByLabel("Switch theme").click();
+  await page.getByLabel("Language").selectOption("ru");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  await expect(page.getByRole("button", { name: "Фолк" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+test("reset a password, keep a song and find it among saved songs", async ({
+  page,
+}) => {
+  const songs = [
+    {
+      id: "kept",
+      title: "Kept song",
+      artist: "Someone",
+      category: "rock",
+      content: "[G]Hello [E7/G#]there",
+      capo: 0,
+      tonality: "G",
+    },
+  ];
+  let saved: typeof songs = [];
+  const actions: string[] = [];
+  await page.route("**/api/account", async (route) => {
+    const body = route.request().postDataJSON();
+    if (!body)
+      return route.fulfill({
+        json: { enabled: true, catalog: true, signed: false },
+      });
+    actions.push(body.action);
+    if (body.action === "login")
+      return route.fulfill({ status: 401, json: {} });
+    if (body.action === "check" && body.code !== "123456")
+      return route.fulfill({ status: 400, json: {} });
+    if (body.action === "favorite") saved = body.save ? songs : [];
+    return route.fulfill({
+      json: body.action === "list" ? { songs: saved } : { ok: true },
+    });
+  });
+  await page.route("**/api/songs?*", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("id=kept")
+        ? { song: songs[0], versions: [] }
+        : { songs, live: true },
+    }),
+  );
+  await page.goto("/?song=kept");
+  await page.getByLabel("Save song").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Email").fill("me@example.test");
+  await dialog.getByLabel("Password").fill("wrong password");
+  await dialog.locator("button.primary").click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Wrong email or password.",
+  );
+  await dialog.getByRole("button", { name: "Forgot password?" }).click();
+  await dialog.locator("button.primary").click();
+  await expect(dialog).toContainText("me@example.test");
+  await dialog.getByRole("textbox").fill("000000");
+  await dialog.locator("button.primary").click();
+  await expect(dialog.getByRole("alert")).toContainText("That code");
+  await dialog.getByRole("textbox").fill("123456");
+  await dialog.locator("button.primary").click();
+  await dialog.getByLabel("New password").fill("a new password");
+  await dialog.locator("button.primary").click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByLabel("Save song").click();
+  await expect(page.getByLabel("Remove from saved")).toBeVisible();
+  await page.getByLabel("Saved songs").click();
+  await expect(page.locator(".track-row")).toHaveCount(1);
+  await expect(page).toHaveTitle("Saved songs · Fret");
+  await page.locator("button.track").click();
+  await page.locator(".beat button").last().click();
+  await expect(page.locator(".chord-popup")).toContainText(
+    "Without the bass note: E7",
+  );
+  expect(actions).toEqual([
+    "login",
+    "forgot",
+    "check",
+    "check",
+    "reset",
+    "list",
+    "favorite",
+  ]);
 });

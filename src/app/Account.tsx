@@ -1,108 +1,29 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { UserRound, X, Bookmark, Plus } from "lucide-react";
-import type { Lang } from "./copy";
-import { copy } from "./copy";
-import { genres, type Song, type Page } from "@/catalog/model";
-import Reader, { Sheet } from "./Reader";
-const text = {
-  en: [
-    "Account",
-    "Sign in",
-    "Create account",
-    "Email",
-    "Password",
-    "Send code",
-    "Email code",
-    "Verify",
-    "Sign out",
-    "Saved songs",
-    "Add song",
-    "Add version",
-    "Save song",
-    "Remove from saved",
-    "Private",
-    "Public",
-    "Preview",
-    "Save",
-    "Saved",
-    "Something went wrong. Check your details and retry.",
-    "No saved songs",
-    "Chord sheet",
-    "Publish version",
-    "At least 8 characters",
-    "Check your inbox",
-  ],
-  de: [
-    "Konto",
-    "Anmelden",
-    "Registrieren",
-    "E-Mail",
-    "Passwort",
-    "Code senden",
-    "E-Mail-Code",
-    "Prüfen",
-    "Abmelden",
-    "Gespeichert",
-    "Song hinzufügen",
-    "Version hinzufügen",
-    "Song merken",
-    "Entfernen",
-    "Privat",
-    "Öffentlich",
-    "Vorschau",
-    "Speichern",
-    "Gespeichert",
-    "Fehler. Bitte Angaben prüfen und erneut versuchen.",
-    "Keine gespeicherten Songs",
-    "Text mit Akkorden",
-    "Version veröffentlichen",
-    "Mindestens 8 Zeichen",
-    "Postfach prüfen",
-  ],
-  ru: [
-    "Аккаунт",
-    "Войти",
-    "Регистрация",
-    "Email",
-    "Пароль",
-    "Отправить код",
-    "Код из письма",
-    "Проверить",
-    "Выйти",
-    "Избранное",
-    "Добавить песню",
-    "Добавить вариант",
-    "В избранное",
-    "Убрать из избранного",
-    "Приватная",
-    "Публичная",
-    "Предпросмотр",
-    "Сохранить",
-    "Сохранено",
-    "Проверьте данные и повторите попытку.",
-    "Пока нет избранных песен",
-    "Текст с аккордами",
-    "Опубликовать вариант",
-    "Не менее 8 символов",
-    "Проверьте почту",
-  ],
-};
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type SubmitEvent,
+} from "react";
+import { ArrowLeft, LogOut, Pencil, Plus, X } from "lucide-react";
+import { genres, type Song } from "@/catalog/model";
+import { genreName, type Labels, type Lang } from "./copy";
+import { Sheet } from "./Reader";
+import { Failure, type Session } from "./useSession";
+
 type Mode =
   | "login"
   | "start"
   | "verify"
   | "signup"
-  | "list"
+  | "forgot"
+  | "check"
+  | "reset"
+  | "menu"
   | "create"
-  | "version"
-  | "read";
-type Config = {
-  catalog: boolean;
-  enabled: boolean;
-  signed: boolean;
-  google?: string;
-};
+  | "version";
+export type AccountHandle = { open: () => void };
 type Google = {
   accounts: {
     id: {
@@ -114,468 +35,399 @@ type Google = {
     };
   };
 };
+const previous: Partial<Record<Mode, Mode>> = {
+  start: "login",
+  verify: "start",
+  signup: "start",
+  forgot: "login",
+  check: "forgot",
+  reset: "forgot",
+  create: "menu",
+  version: "menu",
+};
+
 export default function Account({
+  ref,
+  t,
   lang,
+  session,
   song,
-  refresh,
+  added,
 }: {
+  ref: Ref<AccountHandle>;
+  t: Labels;
   lang: Lang;
+  session: Session;
   song?: Song;
-  refresh: () => void;
+  added: (created?: Song) => void;
 }) {
-  const t = copy[lang],
-    l = text[lang];
-  const [config, configure] = useState<Config>(),
-    [mode, set] = useState<Mode>("login"),
+  const { config, request } = session;
+  const [mode, set] = useState<Mode>("login"),
     [busy, wait] = useState(false),
-    [error, fail] = useState(false),
-    [message, notify] = useState(""),
-    [email, mail] = useState(""),
-    [code, verify] = useState(""),
-    [saved, update] = useState<Song[]>([]),
-    [loaded, ready] = useState(false),
-    [content, write] = useState(""),
-    [reading, read] = useState<Song>();
+    [problem, fail] = useState(""),
+    [email, setEmail] = useState(""),
+    [code, setCode] = useState(""),
+    [content, write] = useState("");
   const dialog = useRef<HTMLDialogElement>(null),
     google = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    fetch("/api/account")
-      .then((r) => r.json())
-      .then(configure)
-      .catch(() => fail(true));
-  }, []);
-  async function request(action: string, data: object = {}) {
-    const res = await fetch("/api/account", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Fret": "1" },
-      body: JSON.stringify({ action, ...data }),
-    });
-    if (res.status === 401) {
-      configure((c) => c && { ...c, signed: false });
-      set("login");
-      update([]);
-    }
-    if (!res.ok) throw Error();
-    return res.json();
+  useImperativeHandle(ref, () => ({
+    open() {
+      change(config.signed ? "menu" : "login");
+      dialog.current?.showModal();
+    },
+  }));
+  function change(next: Mode) {
+    set(next);
+    fail("");
+    setCode("");
+    write("");
   }
-  async function run(fn: () => Promise<void>) {
+  const close = () => dialog.current?.close();
+  function explain(e: unknown) {
+    const status = e instanceof Failure ? e.status : 0;
+    if (status === 429) return t.tooMany;
+    if (status === 409) return t.taken;
+    if (status === 400 || status === 401) {
+      if (mode === "login") return t.wrongLogin;
+      if (mode === "verify" || mode === "check") return t.wrongCode;
+      if (mode === "signup" || mode === "reset") return t.passwordHint + ".";
+    }
+    return t.failed;
+  }
+  async function run(work: () => Promise<void>) {
     wait(true);
-    fail(false);
-    notify("");
+    fail("");
     try {
-      await fn();
-    } catch {
-      fail(true);
+      await work();
+    } catch (e) {
+      fail(explain(e));
     } finally {
       wait(false);
     }
   }
-  async function library() {
-    set("list");
-    ready(false);
-    if (!config?.catalog) {
-      update([]);
-      ready(true);
-      return;
-    }
-    let cursor: string | undefined;
-    const all: Song[] = [];
-    do {
-      const result: Page = await request("list", { cursor });
-      all.push(...result.songs);
-      if (result.nextCursor && cursor === result.nextCursor) throw Error();
-      cursor = result.nextCursor || undefined;
-    } while (cursor);
-    update(all);
-    ready(true);
-  }
-  async function login(action: string, data: object) {
+  async function enter(action: string, data: object) {
     await request(action, data);
-    configure((c) => c && { ...c, signed: true });
-    verify("");
-    mail("");
-    await library();
+    session.signIn();
+    close();
   }
-  function googleLogin() {
+  function loadGoogle() {
     const mount = google.current;
-    if (!mount || !config?.google) return;
     const client_id = config.google;
+    if (!mount || !client_id) return;
     const setup = () => {
       if (!mount.isConnected) return;
       const api = (window as Window & { google?: Google }).google?.accounts.id;
-      if (!api) {
-        fail(true);
-        return;
-      }
+      if (!api) return fail(t.failed);
       api.initialize({
         client_id,
         callback: ({ credential }) =>
-          void run(() => login("google", { credential })),
+          void run(() => enter("google", { credential })),
       });
       api.renderButton(mount, { type: "standard", theme: "outline" });
     };
-    if ("google" in window) {
-      setup();
-      return;
-    }
+    if ("google" in window) return setup();
     const script = document.createElement("script");
     script.src = "https://accounts.google.com/gsi/client";
     script.onload = setup;
-    script.onerror = () => fail(true);
+    script.onerror = () => fail(t.failed);
     document.head.appendChild(script);
   }
-  function change(m: Mode) {
-    set(m);
-    fail(false);
-    notify("");
-    write("");
+  function submit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const password = String(form.get("password") || "");
+    void run(async () => {
+      switch (mode) {
+        case "start":
+        case "forgot":
+          await request(mode, { email });
+          return change(mode === "start" ? "verify" : "check");
+        case "verify":
+        case "check":
+          await request(mode, { email, code });
+          fail("");
+          return set(mode === "verify" ? "signup" : "reset");
+        case "signup":
+        case "reset":
+          return enter(mode, { email, code, password });
+        case "login":
+          return enter("login", { email, password });
+        case "create":
+        case "version": {
+          const score = {
+            content,
+            tonality: String(form.get("tonality") || ""),
+            capo: Number(form.get("capo")),
+          };
+          if (mode === "version") {
+            await request("version", { ...score, id: song?.id });
+            close();
+            return added();
+          }
+          const created: Song = await request("create", {
+            ...score,
+            title: form.get("title"),
+            artist: form.get("artist"),
+            category: form.get("category"),
+            visibility: Number(form.get("visibility")),
+          });
+          close();
+          return added(created);
+        }
+      }
+    });
   }
-  if (!config?.enabled) return null;
-  const isSaved = saved.some((x) => x.id === song?.id);
   const title = {
-    login: 1,
-    start: 2,
-    verify: 6,
-    signup: 2,
-    list: config.catalog ? 9 : 0,
-    create: 10,
-    version: 11,
-    read: 9,
+    login: t.signIn,
+    start: t.signUp,
+    verify: t.signUp,
+    signup: t.signUp,
+    forgot: t.resetTitle,
+    check: t.resetTitle,
+    reset: t.resetTitle,
+    menu: t.account,
+    create: t.addSong,
+    version: t.addVersion,
   }[mode];
+  const command = {
+    login: t.signIn,
+    start: t.sendCode,
+    verify: t.verify,
+    signup: t.signUp,
+    forgot: t.sendCode,
+    check: t.verify,
+    reset: t.resetDone,
+    menu: "",
+    create: t.publish,
+    version: t.publishVersion,
+  }[mode];
+  const writing = mode === "create" || mode === "version",
+    asksCode = mode === "verify" || mode === "check",
+    asksPassword = mode === "login" || mode === "signup" || mode === "reset";
+  const goBack = previous[mode];
   return (
-    <>
-      <button
-        className="account-entry"
-        title={config.signed ? l[0] : l[1]}
-        aria-label={config.signed ? l[0] : l[1]}
-        onClick={() => {
-          dialog.current?.showModal();
-          change("login");
-          if (config.signed) void run(library);
-        }}
-      >
-        <UserRound />
-        <span>{config.signed ? l[0] : l[1]}</span>
-      </button>
-      <dialog
-        ref={dialog}
-        onClose={() => {
-          read(undefined);
-          set("login");
-          mail("");
-          verify("");
-          write("");
-        }}
-      >
-        <div className="between">
-          {["start", "verify", "signup"].includes(mode) && (
-            <button
-              className="go-back"
-              disabled={busy}
-              onClick={() => {
-                verify("");
-                change(
-                  mode === "signup"
-                    ? "verify"
-                    : mode === "verify"
-                      ? "start"
-                      : "login",
-                );
-              }}
-              aria-label={t.back}
-            >
-              ←
-            </button>
-          )}
-          <h2>{l[title]}</h2>
-          <button aria-label={t.close} onClick={() => dialog.current?.close()}>
-            <X />
+    <dialog
+      ref={dialog}
+      aria-label={title}
+      className={writing ? "wide" : undefined}
+      onClose={() => {
+        change("login");
+        setEmail("");
+      }}
+      onClick={(e) => {
+        // A click on the backdrop lands on the dialog element itself.
+        if (e.target === e.currentTarget && !writing) close();
+      }}
+    >
+      <div className="dialog-head">
+        {goBack && (
+          <button
+            aria-label={t.back}
+            disabled={busy}
+            onClick={() => change(goBack)}
+          >
+            <ArrowLeft />
           </button>
-        </div>
-        {error && <p role="alert">{l[19]}</p>}
-        {message && <p role="status">{message}</p>}
-        {busy && <p>{t.loading}</p>}
-        <fieldset disabled={busy}>
-          {mode === "list" ? (
+        )}
+        <h2>{title}</h2>
+        <button aria-label={t.close} onClick={close}>
+          <X />
+        </button>
+      </div>
+      {mode === "menu" ? (
+        <div className="menu">
+          {config.catalog && (
             <>
-              {config.catalog && (
-                <button onClick={() => change("create")}>
-                  <Plus />
-                  {l[10]}
+              <button onClick={() => change("create")}>
+                <Plus />
+                {t.addSong}
+              </button>
+              {song && (
+                <button onClick={() => change("version")}>
+                  <Pencil />
+                  <span>
+                    {t.addVersion}
+                    <small>{song.title}</small>
+                  </span>
                 </button>
               )}
-              {config.catalog && song && loaded && (
-                <>
-                  <button
-                    onClick={() =>
-                      void run(async () => {
-                        await request("favorite", {
-                          id: song.id,
-                          save: !isSaved,
-                        });
-                        await library();
-                      })
-                    }
-                  >
-                    <Bookmark />
-                    {l[isSaved ? 13 : 12]}
-                  </button>
-                  <button onClick={() => change("version")}>{l[11]}</button>
-                </>
-              )}
-              {!loaded && !busy && (
-                <button onClick={() => void run(library)}>{t.retry}</button>
-              )}
-              {!config.catalog && (
-                <p>
-                  {
-                    {
-                      en: "Signed in to Fret",
-                      ru: "Вы вошли в Fret",
-                      de: "Bei Fret angemeldet",
-                    }[lang]
-                  }
-                </p>
-              )}
-              {config.catalog && loaded && !saved.length && <p>{l[20]}</p>}
-              {saved.map((s) => (
-                <div key={s.id} className="between">
-                  <button
-                    onClick={() => {
-                      read(s);
-                      change("read");
-                    }}
-                  >
-                    {s.title} · {s.artist}
-                  </button>
-                  <button
-                    title={l[13]}
-                    onClick={() =>
-                      void run(async () => {
-                        await request("favorite", { id: s.id, save: false });
-                        await library();
-                      })
-                    }
-                  >
-                    <X />
-                  </button>
-                </div>
-              ))}
-              <button
-                onClick={() =>
-                  void run(async () => {
-                    await request("logout");
-                    configure({ ...config, signed: false });
-                    update([]);
-                    dialog.current?.close();
-                  })
-                }
-              >
-                {l[8]}
-              </button>
             </>
-          ) : mode === "read" && reading ? (
-            <>
-              <button
-                onClick={() => {
-                  read(undefined);
-                  change("list");
-                }}
-              >
-                {t.back}
-              </button>
-              <Reader song={reading} t={t} />
-            </>
-          ) : mode === "create" || mode === "version" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = Object.fromEntries(new FormData(e.currentTarget));
-                void run(async () => {
-                  const common = {
-                    content,
-                    tonality: data.tonality,
-                    capo: Number(data.capo),
-                  };
-                  if (mode === "create")
-                    await request("create", {
-                      ...data,
-                      ...common,
-                      visibility: Number(data.visibility),
-                    });
-                  else await request("version", { ...common, id: song?.id });
-                  notify(l[18]);
-                  write("");
-                  set("list");
-                  refresh();
-                });
-              }}
-            >
-              {mode === "create" && (
-                <>
-                  <input
-                    aria-label={t.song}
-                    required
-                    name="title"
-                    placeholder={t.song}
-                    maxLength={60}
-                  />
-                  <input
-                    aria-label={t.artist}
-                    name="artist"
-                    placeholder={t.artist}
-                    maxLength={60}
-                  />
-                  <select aria-label={t.genre} name="category">
-                    {genres.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                  <select name="visibility" aria-label={l[14] + " / " + l[15]}>
-                    <option value="1">{l[14]}</option>
-                    <option value="0">{l[15]}</option>
-                  </select>
-                </>
-              )}
+          )}
+          <button
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await session.signOut();
+                close();
+              })
+            }
+          >
+            <LogOut />
+            {t.signOut}
+          </button>
+          {problem && <p role="alert">{problem}</p>}
+        </div>
+      ) : (
+        <form key={mode} onSubmit={submit}>
+          <fieldset disabled={busy}>
+            {!writing && !asksCode && (
               <label>
-                {t.key}
-                <input
-                  name="tonality"
-                  maxLength={8}
-                  placeholder="Am"
-                  pattern="[A-G][#b]?m?"
-                />
-              </label>
-              <label>
-                {t.capo}
-                <input
-                  type="number"
-                  defaultValue="0"
-                  min="0"
-                  max="24"
-                  name="capo"
-                />
-              </label>
-              <textarea
-                aria-label={l[21]}
-                rows={5}
-                value={content}
-                maxLength={8000}
-                required
-                placeholder="[Am] … [G] …"
-                onChange={(e) => write(e.target.value)}
-              />
-              <h3>{l[16]}</h3>
-              <Sheet content={content} />
-              <button className="primary" disabled={!content.trim()}>
-                {l[mode === "version" ? 22 : 17]}
-              </button>
-              <button type="button" onClick={() => change("list")}>
-                {t.back}
-              </button>
-            </form>
-          ) : (
-            <form
-              key={mode}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const pwd = new FormData(e.currentTarget).get("password");
-                void run(async () => {
-                  if (mode === "start") {
-                    await request(mode, { email });
-                    set("verify");
-                    notify(l[24]);
-                  } else if (mode === "verify") {
-                    await request(mode, { email, code });
-                    set("signup");
-                  } else
-                    await login(mode, {
-                      email,
-                      password: pwd,
-                      ...(mode === "signup" ? { code } : {}),
-                    });
-                });
-              }}
-            >
-              <label>
-                {l[3]}
+                {t.email}
                 <input
                   type="email"
                   autoComplete="email"
+                  placeholder="name@example.com"
                   value={email}
-                  onChange={(e) => mail(e.target.value)}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
-                  readOnly={mode === "signup" || mode === "verify"}
+                  readOnly={mode === "signup" || mode === "reset"}
                 />
               </label>
-              {mode === "verify" && (
+            )}
+            {asksCode && (
+              <label>
+                <span>
+                  {t.inbox} <b>{email}</b>
+                </span>
                 <input
-                  aria-label={l[6]}
+                  className="code"
+                  aria-label={t.code}
                   inputMode="numeric"
                   autoComplete="one-time-code"
+                  autoFocus
                   value={code}
                   required
+                  placeholder="000000"
                   pattern="[0-9]{6}"
-                  onChange={(e) => verify(e.target.value)}
+                  maxLength={6}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 />
-              )}
-              {(mode === "login" || mode === "signup") && (
+              </label>
+            )}
+            {asksPassword && (
+              <label>
+                {mode === "reset" ? t.newPassword : t.password}
+                <input
+                  type="password"
+                  name="password"
+                  placeholder={mode === "login" ? undefined : t.passwordHint}
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  minLength={mode === "login" ? undefined : 8}
+                  required
+                />
+              </label>
+            )}
+            {mode === "create" && (
+              <>
+                <div className="pair">
+                  <label>
+                    {t.song}
+                    <input required name="title" maxLength={60} />
+                  </label>
+                  <label>
+                    {t.artist}
+                    <input name="artist" maxLength={60} />
+                  </label>
+                </div>
+                <div className="pair">
+                  <label>
+                    {t.genre}
+                    <select name="category">
+                      {genres.map((g) => (
+                        <option key={g} value={g}>
+                          {genreName(g, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t.visibility}
+                    <select name="visibility">
+                      <option value="1">{t.private}</option>
+                      <option value="0">{t.public}</option>
+                    </select>
+                  </label>
+                </div>
+              </>
+            )}
+            {writing && (
+              <>
+                <div className="pair">
+                  <label>
+                    {t.key}
+                    <input
+                      name="tonality"
+                      maxLength={8}
+                      placeholder="Am"
+                      pattern="[A-G][#b]?m?"
+                    />
+                  </label>
+                  <label>
+                    {t.capo}
+                    <input
+                      type="number"
+                      defaultValue="0"
+                      min="0"
+                      max="12"
+                      name="capo"
+                    />
+                  </label>
+                </div>
                 <label>
-                  {l[4]}
-                  <input
-                    type="password"
-                    name="password"
-                    placeholder={l[23]}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    minLength={8}
+                  {t.sheet}
+                  <textarea
+                    rows={7}
+                    value={content}
+                    maxLength={8000}
                     required
+                    placeholder={t.sheetHint}
+                    onChange={(e) => write(e.target.value)}
                   />
                 </label>
-              )}
-              <button className="primary">
-                {
-                  l[
-                    mode === "start"
-                      ? 5
-                      : mode === "verify"
-                        ? 7
-                        : mode === "signup"
-                          ? 2
-                          : 1
-                  ]
-                }
-              </button>
-              {mode === "login" && (
-                <button type="button" onClick={() => change("start")}>
-                  {l[2]}
+                {content.trim() && (
+                  <div className="preview">
+                    <small>{t.preview}</small>
+                    <Sheet content={content} />
+                  </div>
+                )}
+              </>
+            )}
+            {problem && <p role="alert">{problem}</p>}
+            <button className="primary">{busy ? t.loading : command}</button>
+            {mode === "login" && (
+              <>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => change("start")}
+                >
+                  {t.signUp}
                 </button>
-              )}
-              <a
-                href="https://fret.q7apps.online/privacy/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {
-                  {
-                    en: "Privacy",
-                    de: "Datenschutz",
-                    ru: "Конфиденциальность",
-                  }[lang]
-                }
-              </a>
-              {config.google && mode === "login" && (
-                <div ref={google}>
-                  <button type="button" onClick={googleLogin}>
-                    Google
-                  </button>
-                </div>
-              )}
-            </form>
-          )}
-        </fieldset>
-      </dialog>
-    </>
+                {config.google && (
+                  <div ref={google}>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={loadGoogle}
+                    >
+                      {t.google}
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => change("forgot")}
+                >
+                  {t.forgot}
+                </button>
+              </>
+            )}
+          </fieldset>
+        </form>
+      )}
+    </dialog>
   );
 }

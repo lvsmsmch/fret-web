@@ -1,89 +1,257 @@
 "use client";
-import { artistPhoto } from "@/catalog/art";
-import { genres } from "@/catalog/model";
-import Account from "./Account";
-import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  Bookmark,
+  Moon,
   Search,
   Sun,
-  Moon,
-  ChevronRight,
-  ChevronLeft,
-  ArrowLeft,
-  Globe2,
-  ArrowUpDown,
-  SlidersHorizontal,
+  UserRound,
   X,
-  ArrowUpRight,
 } from "lucide-react";
-import { copy, type Lang } from "./copy";
-import Reader, { chordNames } from "./Reader";
-import type { Detail, Page, Song } from "@/catalog/model";
-const art = (song: Song, cover = false) => {
-  const photo = artistPhoto(song.artist, song.portrait);
-  if (!photo) return {};
-  return {
-    backgroundImage:
-      (cover
-        ? "linear-gradient(180deg,rgba(6,10,16,.12) 18%,rgba(6,10,16,.18) 41%,rgba(5,9,15,.94) 100%),"
-        : "") + photo.url,
-    backgroundPosition: "center " + photo.y + "%",
-  };
+import { genres, type Detail, type Page, type Song } from "@/catalog/model";
+import Account, { type AccountHandle } from "./Account";
+import { browserLanguage, copy, genreName, languages, type Lang } from "./copy";
+import { setPref, usePref } from "./prefs";
+import Reader from "./Reader";
+import { Artists, Photo, Placeholder, SongTable } from "./Songs";
+import { useSession } from "./useSession";
+
+type View = {
+  song: string;
+  artist: string;
+  saved: boolean;
+  q: string;
+  genre: string;
+  sort: string;
 };
-const monogram = (s: string) =>
-  s
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p.charAt(0))
-    .join("") || "♪";
+const home: View = {
+  song: "",
+  artist: "",
+  saved: false,
+  q: "",
+  genre: "",
+  sort: "popular",
+};
+function fromAddress(): View {
+  const p = new URLSearchParams(location.search);
+  const genre = p.get("genre") || "";
+  return {
+    song: p.get("song") || "",
+    artist: p.get("artist") || "",
+    saved: p.has("saved"),
+    q: (p.get("q") || "").slice(0, 50),
+    genre: genres.some((g) => g === genre) ? genre : "",
+    sort: p.get("sort") === "new" ? "new" : "popular",
+  };
+}
+function address(v: View) {
+  if (v.song) return "/?song=" + encodeURIComponent(v.song);
+  if (v.artist) return "/?artist=" + encodeURIComponent(v.artist);
+  if (v.saved) return "/?saved";
+  const p = new URLSearchParams();
+  if (v.q.trim()) p.set("q", v.q);
+  if (v.genre) p.set("genre", v.genre);
+  if (v.sort === "new") p.set("sort", v.sort);
+  return "/" + (p.size ? "?" + p : "");
+}
 
 export default function Home() {
-  const [lang, setLang] = useState<Lang>("en"),
-    [light, theme] = useState(false),
-    [query, search] = useState(""),
-    [genre, filter] = useState(""),
-    [sort, order] = useState("popular"),
-    [start, slide] = useState(0),
-    [cursor, more] = useState(""),
-    [page, list] = useState<Page>({ songs: [] }),
-    [artist, setArtist] = useState(""),
-    [id, open] = useState(""),
-    [detail, show] = useState<Detail>(),
+  const lang = usePref("lang", "en", browserLanguage) as Lang,
+    theme = usePref("theme", "dark");
+  const t = copy[lang] ?? copy.en;
+  const session = useSession();
+  const [view, setView] = useState<View>(),
+    [page, setPage] = useState<Page>(),
+    [detail, setDetail] = useState<Detail>(),
+    [loading, setLoading] = useState(true),
     [error, fail] = useState(0),
-    [loading, load] = useState(true),
-    [attempt, retry] = useState(0),
-    [variant, version] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  const drag = useRef<number | null>(null);
-  const suppress = useRef(false);
-  const t = copy[lang];
+    [variant, version] = useState(0),
+    [toast, notify] = useState("");
+  const input = useRef<HTMLInputElement>(null),
+    account = useRef<AccountHandle>(null);
+  // Going back should show the same rows at the same height, without a reload.
+  const lists = useRef(new Map<string, Page>()),
+    charts = useRef(new Map<string, Detail>()),
+    heights = useRef(new Map<string, number>()),
+    current = useRef(""),
+    active = useRef<AbortController | undefined>(undefined),
+    typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
+    toasting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  async function load(next: View, cursor = "") {
+    clearTimeout(typing.current);
+    active.current?.abort();
+    const key = address(next);
+    const abort = new AbortController();
+    active.current = abort;
+    fail(0);
+    if (next.saved) return setLoading(false);
+    setLoading(true);
+    try {
+      const params = new URLSearchParams(
+        next.song
+          ? { id: next.song }
+          : next.artist
+            ? { artist: next.artist, cursor }
+            : {
+                q: next.q.trim(),
+                category: next.genre,
+                sort: next.sort,
+                cursor,
+              },
+      );
+      const res = await fetch("/api/songs?" + params, { signal: abort.signal });
+      if (!res.ok) throw res.status;
+      const data = await res.json();
+      if (abort.signal.aborted) return;
+      if (next.song) {
+        charts.current.set(next.song, data);
+        setDetail(data);
+      } else {
+        const before = cursor ? lists.current.get(key)?.songs || [] : [];
+        const known = new Set(before.map((s) => s.id));
+        const merged = {
+          ...data,
+          songs: [
+            ...before,
+            ...(data as Page).songs.filter((s) => !known.has(s.id)),
+          ],
+        };
+        lists.current.set(key, merged);
+        setPage(merged);
+      }
+      setLoading(false);
+    } catch (e) {
+      if (abort.signal.aborted) return;
+      fail(typeof e === "number" ? e : 502);
+      setLoading(false);
+    }
+  }
+  /** Shows a view from memory when possible and asks the server otherwise. */
+  function show(next: View, keep = false) {
+    const key = address(next);
+    current.current = key;
+    setView(next);
+    version(0);
+    fail(0);
+    if (next.song) {
+      const known = charts.current.get(next.song);
+      setDetail(known);
+      if (known) {
+        active.current?.abort();
+        return setLoading(false);
+      }
+    } else {
+      const known = lists.current.get(key);
+      if (known) {
+        active.current?.abort();
+        clearTimeout(typing.current);
+        setPage(known);
+        return setLoading(false);
+      }
+      if (!keep) setPage(undefined);
+    }
+    void load(next);
+  }
+  function go(change: Partial<View>) {
+    const next = { ...home, ...change };
+    if (address(next) !== current.current)
+      history.pushState({ fret: true }, "", address(next));
+    show(next);
+    window.scrollTo(0, 0);
+  }
+  function refine(change: Partial<View>) {
+    const next = {
+      ...home,
+      ...view,
+      ...change,
+      song: "",
+      artist: "",
+      saved: false,
+    };
+    history.replaceState(history.state, "", address(next));
+    show(next, true);
+  }
+  function find(q: string) {
+    const inList = !view?.song && !view?.artist && !view?.saved;
+    const next = { ...home, q };
+    if (inList) history.replaceState(history.state, "", address(next));
+    else history.pushState({ fret: true }, "", address(next));
+    // Wait for a pause in typing, but keep the field itself immediate.
+    active.current?.abort();
+    clearTimeout(typing.current);
+    current.current = address(next);
+    setView(next);
+    fail(0);
+    setLoading(true);
+    if (!inList) setPage(undefined);
+    typing.current = setTimeout(() => show(next, true), q ? 220 : 0);
+  }
+  function back() {
+    if (history.state?.fret) history.back();
+    else go({});
+  }
+  function say(text: string) {
+    notify(text);
+    clearTimeout(toasting.current);
+    toasting.current = setTimeout(() => notify(""), 2600);
+  }
+  function openSong(song: Song) {
+    // A private song of your own exists only in the saved list.
+    const partial = view?.saved && !charts.current.has(song.id);
+    if (partial) charts.current.set(song.id, { song, versions: [] });
+    go({ song: song.id });
+    if (partial)
+      fetch("/api/songs?id=" + encodeURIComponent(song.id))
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((full: Detail) => {
+          charts.current.set(song.id, full);
+          if (current.current === address({ ...home, song: song.id }))
+            setDetail(full);
+        })
+        .catch(() => {});
+  }
+  const latest = useRef({ show });
   useEffect(() => {
+    latest.current = { show };
+  });
+  useEffect(() => {
+    history.scrollRestoration = "manual";
+    let restore = 0;
     function sync() {
-      more("");
-      const params = new URLSearchParams(location.search);
-      open(params.get("song") || "");
-      setArtist(params.get("artist") || "");
-      list((old) => ({ songs: [], live: old.live }));
-      fail(0);
-      show(undefined);
-      version(0);
+      const next = fromAddress();
+      latest.current.show(next);
+      const y = heights.current.get(address(next)) || 0;
+      cancelAnimationFrame(restore);
+      restore = requestAnimationFrame(() =>
+        requestAnimationFrame(() => window.scrollTo(0, y)),
+      );
+    }
+    function remember() {
+      heights.current.set(current.current, window.scrollY);
     }
     function shortcut(e: KeyboardEvent) {
+      const at = document.activeElement?.tagName || "";
       if (
         e.key === "/" &&
-        !location.search &&
-        !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName || "")
+        !document.querySelector("dialog[open]") &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(at)
       ) {
         e.preventDefault();
         input.current?.focus();
       }
     }
     window.addEventListener("popstate", sync);
+    window.addEventListener("scroll", remember, { passive: true });
     window.addEventListener("keydown", shortcut);
     const timer = setTimeout(sync, 0);
     return () => {
       clearTimeout(timer);
+      cancelAnimationFrame(restore);
       window.removeEventListener("popstate", sync);
+      window.removeEventListener("scroll", remember);
       window.removeEventListener("keydown", shortcut);
     };
   }, []);
@@ -91,426 +259,340 @@ export default function Home() {
     document.documentElement.lang = lang;
   }, [lang]);
   useEffect(() => {
-    const abort = new AbortController();
-    const timer = setTimeout(
-      async () => {
-        load(true);
-        fail(0);
-        try {
-          const params = new URLSearchParams(
-            id
-              ? { id }
-              : artist
-                ? { artist, cursor }
-                : { q: query.trim(), category: genre, sort, cursor },
-          );
-          const res = await fetch("/api/songs?" + params, {
-            signal: abort.signal,
-          });
-          if (!res.ok) throw res.status;
-          const data = await res.json();
-          if (abort.signal.aborted) return;
-          if (id) show(data);
-          else
-            list((p) =>
-              cursor ? { ...data, songs: [...p.songs, ...data.songs] } : data,
-            );
-        } catch (e) {
-          if (!abort.signal.aborted) fail(typeof e === "number" ? e : 502);
-        } finally {
-          if (!abort.signal.aborted) load(false);
-        }
-      },
-      query && !id ? 170 : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-    };
-  }, [query, id, artist, genre, sort, attempt, cursor]);
-  function back() {
-    if (history.state?.fret) history.back();
-    else navigate();
-  }
-  function navigate(song = "", performer = "") {
-    if (!song && !performer && !id && !artist) return;
-    history.pushState(
-      { fret: true },
-      "",
-      song
-        ? "/?song=" + encodeURIComponent(song)
-        : performer
-          ? "/?artist=" + encodeURIComponent(performer)
-          : "/",
-    );
-    show(undefined);
-    version(0);
-    open(song);
-    setArtist(performer);
-    list((old) => ({ songs: [], live: old.live }));
-    fail(0);
-    load(true);
-    more("");
-    window.scrollTo(0, 0);
-  }
-  function reset(q = "") {
-    if (q !== query || genre) {
-      list((old) => ({ songs: [], live: old.live }));
-      load(true);
-    }
-    search(q);
-    filter("");
-    more("");
-    slide(0);
-  }
-  const songs = page.songs;
-  const live = page.live === true;
-  const portraits = songs.filter((s) => artistPhoto(s.artist, s.portrait));
-  const featured =
-    !artist && !query && !genre && sort === "popular" && portraits.length >= 3;
-  const cards = featured
-    ? [0, 1, 2].map((n) => portraits[(start + n) % portraits.length])
-    : [];
-  // Moving the carousel should not reshuffle the catalogue below it.
-  const highlights = featured ? portraits.slice(0, 3) : [];
-  const inFocus = new Set(highlights.map((s) => s.id));
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  const song = view?.song ? detail?.song : undefined;
+  useEffect(() => {
+    const parts = song
+      ? [song.title, song.artist]
+      : [view?.artist || (view?.saved && t.saved) || view?.q];
+    document.title = [...parts, "Fret"].filter(Boolean).join(" · ");
+  }, [song, view, t]);
+
+  const signed = !!session.config.signed && !!session.config.catalog;
+  const { library } = session;
+  const wantsLibrary = signed && (!!view?.song || !!view?.saved);
+  const libraryRef = useRef(library);
+  useEffect(() => {
+    libraryRef.current = library;
+  });
+  useEffect(() => {
+    if (wantsLibrary) libraryRef.current().catch(() => {});
+  }, [wantsLibrary]);
+
+  const songs = (view?.saved ? session.saved : page?.songs) || [];
+  const marked = !!song && !!session.saved?.some((s) => s.id === song.id);
+  const plain = !view?.song && !view?.artist && !view?.saved;
+  const waiting = view?.saved
+    ? signed && !session.saved
+    : loading && !page && !error;
   return (
-    <div className={"app " + (light ? "light" : "")}>
+    <div className={"app" + (view?.song ? " reading" : "")}>
       <header>
         <nav>
-          <button
+          <Link
             className="brand"
-            onClick={() => {
-              reset();
-              order("popular");
-              if (id || artist) navigate();
+            href="/"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              go({});
             }}
           >
             <i />
             Fret
-          </button>
-          {!id && !artist && (
-            <label className="search">
-              <Search />
-              <input
-                ref={input}
-                aria-label={t.search}
-                placeholder={t.search}
-                maxLength={50}
-                value={query}
-                onChange={(e) => reset(e.target.value)}
-              />
-              {query && (
-                <button aria-label={t.clear} onClick={() => reset()}>
-                  <X />
-                </button>
-              )}
-            </label>
-          )}
-          <div className="prefs">
-            <Account
-              lang={lang}
-              song={detail?.song}
-              refresh={() => {
-                more("");
-                retry((a) => a + 1);
+          </Link>
+          <search className="search">
+            <Search />
+            <input
+              ref={input}
+              type="text"
+              enterKeyHint="search"
+              autoComplete="off"
+              aria-label={t.search}
+              placeholder={t.search}
+              maxLength={50}
+              value={view?.q || ""}
+              onChange={(e) => find(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
               }}
             />
-            <label>
-              <Globe2 />
-              <select
-                aria-label={t.language}
-                value={lang}
-                onChange={(e) => setLang(e.target.value as Lang)}
+            {view?.q ? (
+              <button
+                aria-label={t.clear}
+                onClick={() => {
+                  find("");
+                  input.current?.focus();
+                }}
               >
-                {["en", "de", "ru"].map((l) => (
-                  <option value={l} key={l}>
-                    {l.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <X />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </search>
+          <div className="prefs">
+            {signed && (
+              <button
+                className="saved-entry"
+                aria-label={t.saved}
+                title={t.saved}
+                aria-current={view?.saved ? "page" : undefined}
+                onClick={() => go({ saved: true })}
+              >
+                <Bookmark fill={view?.saved ? "currentColor" : "none"} />
+              </button>
+            )}
             <button
               aria-label={t.theme}
               title={t.theme}
-              onClick={() => theme(!light)}
+              onClick={() =>
+                setPref("theme", theme === "light" ? "dark" : "light")
+              }
             >
-              {light ? <Moon /> : <Sun />}
+              {theme === "light" ? <Moon /> : <Sun />}
             </button>
+            <select
+              aria-label={t.language}
+              value={lang}
+              onChange={(e) => setPref("lang", e.target.value)}
+            >
+              {languages.map((l) => (
+                <option value={l} key={l}>
+                  {l.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            {session.config.enabled && (
+              <button
+                className="account-entry"
+                aria-label={session.config.signed ? t.account : t.signIn}
+                onClick={() => account.current?.open()}
+              >
+                <UserRound />
+                <span>{session.config.signed ? t.account : t.signIn}</span>
+              </button>
+            )}
+            {session.config.enabled && (
+              <Account
+                ref={account}
+                t={t}
+                lang={lang}
+                session={session}
+                song={song}
+                added={(created) => {
+                  lists.current.clear();
+                  if (created) {
+                    charts.current.set(created.id, {
+                      song: created,
+                      versions: [],
+                    });
+                    go({ song: created.id });
+                  } else if (song) {
+                    charts.current.delete(song.id);
+                    say(t.published);
+                    void load({ ...home, song: song.id });
+                  }
+                }}
+              />
+            )}
           </div>
         </nav>
       </header>
       <main>
-        {(id || artist) && (
-          <div className="between crumb">
-            <div className="song-heading">
-              <button aria-label={t.back} title={t.back} onClick={back}>
-                <ArrowLeft />
-              </button>
-              {artist ? (
+        {!plain && view && (
+          <div className="crumb">
+            <button aria-label={t.back} title={t.back} onClick={back}>
+              <ArrowLeft />
+            </button>
+            {view.song ? (
+              song && (
                 <>
-                  <i style={art(page.songs[0] || ({ artist } as Song))} />
-                  <h1>{artist}</h1>
-                </>
-              ) : (
-                detail && (
-                  <div>
-                    <h1>{detail.song.title}</h1>
-                    {detail.song.artist && (
+                  <Photo song={song} />
+                  <div className="heading">
+                    <h1>{song.title}</h1>
+                    {song.artist && (
                       <button
                         className="artist-link"
-                        onClick={() => navigate("", detail.song.artist)}
+                        onClick={() => go({ artist: song.artist })}
                       >
-                        {detail.song.artist}
+                        {song.artist}
                       </button>
                     )}
                   </div>
-                )
-              )}
-            </div>
-            {!!detail?.versions.length && (
-              <select
-                aria-label={t.version}
-                value={variant}
-                onChange={(e) => version(+e.target.value)}
-              >
-                {[detail.song, ...detail.versions].map((s, i) => (
-                  <option key={i} value={i}>
-                    {t.version} {i + 1} · {s.tonality}
-                  </option>
-                ))}
-              </select>
+                  {!!detail?.versions.length && (
+                    <select
+                      aria-label={t.version}
+                      value={variant}
+                      onChange={(e) => version(+e.target.value)}
+                    >
+                      {[detail.song, ...detail.versions].map((s, i) => (
+                        <option key={i} value={i}>
+                          {t.version} {i + 1}
+                          {s.tonality ? " · " + s.tonality : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {session.config.enabled && session.config.catalog && (
+                    <button
+                      className="save"
+                      aria-label={marked ? t.unsave : t.save}
+                      title={marked ? t.unsave : t.save}
+                      aria-pressed={marked}
+                      onClick={() => {
+                        if (!signed) return account.current?.open();
+                        session.toggle(song).catch(() => say(t.failed));
+                      }}
+                    >
+                      <Bookmark fill={marked ? "currentColor" : "none"} />
+                    </button>
+                  )}
+                </>
+              )
+            ) : (
+              <>
+                {view.artist && page?.songs[0] && (
+                  <Photo song={page.songs[0]} large />
+                )}
+                <div className="heading">
+                  <h1>{view.artist || t.saved}</h1>
+                </div>
+              </>
             )}
           </div>
         )}
         {error ? (
           <div className="notice" role="alert">
-            {error === 404 ? t.missing : error === 429 ? t.limit : t.error}
-            <button className="primary" onClick={() => retry(attempt + 1)}>
-              {t.retry}
-            </button>
+            <p>
+              {error === 404 ? t.missing : error === 429 ? t.limit : t.error}
+            </p>
+            {error === 404 ? (
+              <button className="primary" onClick={() => go({})}>
+                {t.home}
+              </button>
+            ) : (
+              <button
+                className="primary"
+                onClick={() => view && void load(view)}
+              >
+                {t.retry}
+              </button>
+            )}
           </div>
-        ) : id ? (
-          detail && (
+        ) : view?.song ? (
+          detail ? (
             <Reader
-              key={id + ":" + variant}
+              key={view.song + ":" + variant}
               song={{ ...detail.song, ...detail.versions[variant - 1] }}
               t={t}
-              compact
             />
+          ) : (
+            <div
+              className="sheet-placeholder"
+              role="status"
+              aria-label={t.loading}
+            >
+              {[42, 68, 57, 74, 38, 61, 70, 49].map((w, i) => (
+                <i key={i} style={{ width: w + "%" }} />
+              ))}
+            </div>
           )
         ) : (
           <>
-            {featured && (
-              <section className="featured">
-                <h1>{t.featured}</h1>
-                <div className="stage">
-                  <button
-                    className="slide prev"
-                    aria-label={t.prev}
-                    onClick={() =>
-                      slide((start + portraits.length - 1) % portraits.length)
-                    }
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <div
-                    className="features"
-                    key={start}
-                    onTouchStart={(e) => {
-                      drag.current = e.touches[0].clientX;
-                      suppress.current = false;
-                    }}
-                    onTouchEnd={(e) => {
-                      if (drag.current === null) return;
-                      const dx = e.changedTouches[0].clientX - drag.current;
-                      drag.current = null;
-                      if (Math.abs(dx) > 45) {
-                        suppress.current = true;
-                        slide(
-                          (start + (dx < 0 ? 1 : -1) + portraits.length) %
-                            portraits.length,
-                        );
-                        setTimeout(() => {
-                          suppress.current = false;
-                        }, 260);
-                      }
-                    }}
-                  >
-                    {cards.map((s) => {
-                      return (
-                        <button
-                          key={s.id}
-                          className="cover"
-                          style={art(s, true)}
-                          onClick={() => {
-                            if (!suppress.current) navigate(s.id);
-                          }}
-                        >
-                          <strong>{s.title}</strong>
-                          <span>{s.artist}</span>
-                          <i>
-                            <ArrowUpRight />
-                          </i>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    className="slide next"
-                    aria-label={t.next}
-                    onClick={() => slide((start + 1) % portraits.length)}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-                <div className="position">
-                  <i
-                    style={{
-                      width: 100 / portraits.length + "%",
-                      transform:
-                        "translateX(" + (start % portraits.length) * 100 + "%)",
-                    }}
-                  />
-                </div>
-              </section>
+            {plain && !view?.q && view?.sort !== "new" && page && (
+              <Artists
+                key={view?.genre}
+                songs={songs}
+                t={t}
+                open={(artist) => go({ artist })}
+              />
             )}
-            <div className="between filters">
-              <h2>{t.all}</h2>
-              <div>
-                {!query && !artist && (
+            {plain && (
+              <div className="filters">
+                <h2>{view?.q.trim() ? t.results : t.all}</h2>
+                {!view?.q.trim() && (
                   <>
-                    <label>
-                      <SlidersHorizontal />
-                      <select
-                        aria-label={t.genre}
-                        value={genre}
-                        onChange={(e) => {
-                          filter(e.target.value);
-                          more("");
-                        }}
-                      >
-                        <option value="">{t.genre}</option>
-                        {(live
-                          ? genres
-                          : [
-                              "indie",
-                              "pop",
-                              "rock",
-                              "folk",
-                              "jazz",
-                              "country",
-                              "blues",
-                            ]
-                        ).map((g) => (
-                          <option value={g} key={g}>
-                            {g}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      <ArrowUpDown />
-                      <select
-                        aria-label={t.popular}
-                        value={sort}
-                        onChange={(e) => {
-                          order(e.target.value);
-                          more("");
-                        }}
-                      >
-                        <option value="popular">{t.popular}</option>
-                        <option value="new">{t.new}</option>
-                      </select>
-                    </label>
+                    <div className="segment" role="group" aria-label={t.sort}>
+                      {["popular", "new"].map((s) => (
+                        <button
+                          key={s}
+                          aria-pressed={(view?.sort || "popular") === s}
+                          onClick={() => refine({ sort: s })}
+                        >
+                          {s === "new" ? t.new : t.popular}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="chips" role="group" aria-label={t.genre}>
+                      {["", ...genres].map((g) => (
+                        <button
+                          key={g}
+                          aria-pressed={(view?.genre || "") === g}
+                          onClick={() => refine({ genre: g })}
+                        >
+                          {g ? genreName(g, lang) : t.anyGenre}
+                        </button>
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
-            </div>
-            {songs.length ? (
-              <div className="table">
-                <div className="row headings">
-                  <span>{t.song}</span>
-                  <span>{t.artist}</span>
-                  <span>{t.genreLabel}</span>
-                  <span>{t.key}</span>
-                  <span>{t.chords}</span>
-                </div>
-                {[
-                  ...songs.filter((s) => !inFocus.has(s.id)),
-                  ...highlights,
-                ].map((s) => (
-                  <div className="row track-row" key={s.id}>
-                    <button className="track" onClick={() => navigate(s.id)}>
-                      <i aria-hidden="true" style={art(s)}>
-                        {!artistPhoto(s.artist, s.portrait) &&
-                          monogram(s.artist)}
-                      </i>
-                      <span>
-                        {s.title}
-                        <small>{s.artist}</small>
-                      </span>
-                    </button>
-                    {artist || !s.artist ? (
-                      <span>{s.artist}</span>
-                    ) : (
-                      <button
-                        className="artist-link"
-                        onClick={() => navigate("", s.artist)}
-                      >
-                        {s.artist}
-                      </button>
-                    )}
-                    <span className="category">{s.category}</span>
-                    <b>{s.tonality || "—"}</b>
-                    <span className="chordlist">
-                      {chordNames(s.content)
-                        .slice(0, 5)
-                        .map((c) => (
-                          <em key={c}>{c}</em>
-                        ))}
-                    </span>
-                    <ChevronRight />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              !loading && (
-                <div className="notice">
-                  {t.empty}
-                  <button onClick={() => (artist ? back() : reset())}>
-                    {artist ? t.back : t.clear}
-                  </button>
-                </div>
-              )
             )}
-            {page.nextCursor && !loading && (
+            {waiting ? (
+              <Placeholder label={t.loading} />
+            ) : songs.length ? (
+              <SongTable
+                songs={songs}
+                stale={loading && plain}
+                lang={lang}
+                t={t}
+                open={openSong}
+                openArtist={
+                  view?.artist ? undefined : (artist) => go({ artist })
+                }
+              />
+            ) : (
+              <div className="notice">
+                <p>{view?.saved ? t.noSaved : t.empty}</p>
+                {view?.saved && <small>{t.noSavedHint}</small>}
+                <button className="primary" onClick={() => go({})}>
+                  {t.home}
+                </button>
+              </div>
+            )}
+            {!view?.saved && page?.nextCursor && (
               <button
-                className="primary more"
-                onClick={() => more(page.nextCursor!)}
+                className="more"
+                disabled={loading}
+                onClick={() => view && void load(view, page.nextCursor!)}
               >
-                {t.more}
+                {loading ? t.loading : t.more}
               </button>
             )}
-            {portraits.length > 0 && (
-              <footer>
-                <a
-                  href={
-                    live
-                      ? "https://fret.q7apps.online/artists/credits/"
-                      : "/credits.html"
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {t.credits}
-                </a>
-              </footer>
-            )}
+            <footer>
+              <a href="https://play.google.com/store/apps/details?id=com.lvsmsmch.fret">
+                {t.android}
+              </a>
+              <a
+                href={
+                  page?.live
+                    ? "https://fret.q7apps.online/artists/credits/"
+                    : "/credits.html"
+                }
+              >
+                {t.credits}
+              </a>
+              <a href="https://fret.q7apps.online/privacy/">{t.privacy}</a>
+              <a href="https://fret.q7apps.online/terms/">{t.terms}</a>
+            </footer>
           </>
         )}
-        {loading && <div role="status">{t.loading}</div>}
       </main>
+      <div className="toast" role="status">
+        {toast && <p>{toast}</p>}
+      </div>
     </div>
   );
 }

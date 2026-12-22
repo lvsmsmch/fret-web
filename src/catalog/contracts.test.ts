@@ -71,6 +71,7 @@ test("session tokens stay in the secure cookie and out of JSON", async () => {
     sameSite: "strict",
     httpOnly: true,
     path: "/",
+    maxAge: 5184000,
   });
   expect(await result.text()).not.toContain(token);
 });
@@ -165,4 +166,32 @@ test("live charts include versions, exclude account data and keep the rate key p
   expect(headers["X-Client-Ip"]).toMatch(/^[a-f0-9]{64}$/);
   expect(headers["X-Web-Key"]).toBe(secret);
   expect(upstream.mock.calls[2][1].headers).toBeUndefined();
+});
+test("a password reset signs in with the new password only after the code is accepted", async () => {
+  const token = crypto.randomUUID();
+  const reset = {
+    action: "reset",
+    email: "test@example.test",
+    code: "123456",
+    password: "test fixture",
+  };
+  upstream.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  expect((await post(reset)).status).toBe(400);
+  expect(upstream).toHaveBeenCalledTimes(1);
+  expect(jar.set).not.toHaveBeenCalled();
+  upstream.mockResolvedValueOnce(reply(null)).mockResolvedValueOnce(
+    reply({
+      userLoginInfo: { sessionToken: token, id: "A" },
+      userPrivateInfo: { isGuest: false },
+    }),
+  );
+  expect((await post(reset)).status).toBe(200);
+  expect(upstream.mock.calls[1][0]).toMatch(/auth\/email\/reset-password$/);
+  expect(JSON.parse(upstream.mock.calls[1][1].body)).toEqual({
+    email: reset.email,
+    code: reset.code,
+    newPassword: reset.password,
+  });
+  expect(upstream.mock.calls[2][0]).toMatch(/auth\/email\/login$/);
+  expect(jar.set.mock.calls[0][1]).toBe(token);
 });

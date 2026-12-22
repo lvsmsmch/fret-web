@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Press `/` to focus the search box. Use Tab to reach a chord and Enter to open its diagram. Press Escape to dismiss it. Focus the score to scroll with the keyboard.
+Open [localhost:3000](http://localhost:3000). Press `/` to focus the search box. Use Tab to reach a chord and Enter to open its diagram. Press Escape to dismiss it. Focus the score to scroll with the keyboard, and press Space to start or stop auto-scroll.
 
 ## Verify
 
@@ -46,7 +46,7 @@ The reader attaches chords to lyric fragments, transposes slash bass notes and s
 
 - Keep `FRET_SOURCE=local` and `FRET_ACCOUNTS=disabled` for the standalone demo. There are no account cookies, remote catalogue reads or user writes in this mode. Pages carry a noindex directive and no song URLs are submitted in a sitemap.
 - HTTP mode requires separately deployed public routes and permission to display the material. The server validates public visibility and maps song, search, idea, artist and version responses. It never substitutes examples on failure. Artist covers are resolved through the public Fret artist index by exact name. On Vercel, an optional server-only `WEB_BFF_KEY` shared with Ktor scopes the upstream 120 requests per minute to a daily HMAC of the platform-provided client address. Other environments share a limit by server address.
-- Live accounts require `FRET_ACCOUNTS=enabled` and an exact HTTPS `FRET_ORIGIN` without trailing slash. The account menu supports email/password sign-in, email code registration, saved songs and score submission. The last two also require `FRET_SOURCE=http`. New songs default to private. Versions follow the parent song. A successful upstream login sets a Secure, HttpOnly, SameSite=Strict host-only session cookie. Writes require the configured Origin, JSON and a custom request header.
+- Live accounts require `FRET_ACCOUNTS=enabled` and an exact HTTPS `FRET_ORIGIN` without trailing slash. The account menu supports email/password sign-in, email code registration and password reset, plus score submission. Songs are saved from their own page. Saving and submitting also require `FRET_SOURCE=http`. New songs default to private. Versions follow the parent song. A successful upstream login sets a Secure, HttpOnly, SameSite=Strict host-only session cookie. Writes require the configured Origin, JSON and a custom request header.
 - Leave `FRET_GOOGLE_CLIENT_ID` unset until the Google web origin and the server's accepted audience match. The Google script loads only on request. The web server validates the ID token and sends it in the request body to the existing auth service. Review that service's Google token validation and logging before activation. Never put secrets in client variables.
 - No analytics or advertising SDKs. Review host logs, account notices, the catalogue rights and third-party consent requirements before deploying any live integration.
 
