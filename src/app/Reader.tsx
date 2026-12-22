@@ -6,7 +6,6 @@ import {
   Pause,
   Minus,
   Plus,
-  ArrowDown,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -332,7 +331,11 @@ export default function Reader({
               run(!running);
             }}
           >
-            {running ? <Pause /> : <ArrowDown />}
+            {running ? (
+              <Pause aria-hidden="true" fill="currentColor" />
+            ) : (
+              <Play aria-hidden="true" fill="currentColor" />
+            )}
             {running ? t.pause : t.scroll}
           </button>
           <select

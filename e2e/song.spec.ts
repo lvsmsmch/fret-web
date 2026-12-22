@@ -73,12 +73,16 @@ test("search, transpose, measure actual audio, change shape, scroll and reset", 
   await expect(diagram).toHaveAttribute("aria-label", alternate!);
   await page.getByLabel("Text size +").click();
   await page.getByLabel("Speed").selectOption("3");
+  const autoScroll = page.locator(".scroll-control button");
+  await expect(autoScroll.locator(".lucide-play")).toBeVisible();
   await page.getByText("Auto-scroll").click();
+  await expect(autoScroll.locator(".lucide-pause")).toBeVisible();
   const paper = page.locator(".paper");
   await expect
     .poll(() => paper.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(10);
   await page.getByText("Pause").click();
+  await expect(autoScroll.locator(".lucide-play")).toBeVisible();
   const top = await paper.evaluate((el) => el.scrollTop);
   await page.waitForTimeout(140);
   expect(await paper.evaluate((el) => el.scrollTop)).toBe(top);
